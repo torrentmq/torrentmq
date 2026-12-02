@@ -9,7 +9,18 @@
     "build": "tsdown",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": [],
+  "keywords": [
+    "webrtc",
+    "peer-to-peer",
+    "p2p",
+    "messaging",
+    "message-broker",
+    "pubsub",
+    "distributed-systems",
+    "decentralized",
+    "realtime",
+    "typescript"
+  ],
   "author": "Adrian Tobi",
   "license": "ISC",
   "type": "module",

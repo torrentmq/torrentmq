@@ -4,6 +4,6 @@
 - [x] add an unsent queue whilst state is uninitialized on seeders/furrows
 - [x] resolve stale mate for same term on pulse
 - [x] double buffered keys
-- [ ] transfer routing_keys modifications between all instances of a furrow
+- [ ] transfer routing_keys modifications between all instances of a furrow?
 - [x] write new docs
 - [ ] handle message on ack
