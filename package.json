@@ -1,6 +1,6 @@
 {
   "name": "torrentmq",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "WebRTC-based peer-to-peer message broker",
   "types": "./dist/index.d.ts",
   "import": "./dist/index.mjs",
@@ -22,7 +22,7 @@
     "url": "git+https://github.com/torrentmq/torrentmq.git"
   },
   "devDependencies": {
-    "tsdown": "^0.23.0",
+    "tsdown": "^0.23.8",
     "typescript": "^7.0.2"
   }
 }
