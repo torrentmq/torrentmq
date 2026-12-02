@@ -406,7 +406,7 @@ export class TorrentPeer {
         "Malformed message received. The message may be corrupted or incorrectly formatted.",
       );
 
-    // if message is to us store it
+    // if message is to us then store it
     // objects with access to the context can attach to the store
     // and handle messages themselves
     // store in the data store so is ignored if re_delivered
