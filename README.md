@@ -97,15 +97,11 @@ Consumers subscribe to furrows using `plant()` callbacks. Furrows can also bind 
 
 ### Installation
 
-bash
-
 ```bash
 npm install torrentmq
 ```
 
 ### Connecting a peer
-
-typescript
 
 ```typescript
 import { TorrentPeer } from "torrentmq";
@@ -123,8 +119,6 @@ Each TorrentPeer represents a node participating in the peer network.
 
 Create a seeder and publish a message:
 
-typescript
-
 ```typescript
 const seeder = peer.seeder("analytics", {
   type: "fanout",
@@ -141,8 +135,6 @@ await seeder.send({
 
 Create a furrow and register a consumer:
 
-typescript
-
 ```typescript
 const seeder = peer.seeder("analytics");
 
@@ -155,8 +147,6 @@ const subscription = furrow.plant((message) => {
 
 To stop consuming messages:
 
-typescript
-
 ```typescript
 subscription.unplant();
 ```
@@ -164,8 +154,6 @@ subscription.unplant();
 ### Topic-based routing
 
 TorrentMQ supports AMQP-inspired topic routing.
-
-typescript
 
 ```typescript
 const seeder = peer.seeder("notifications", {
