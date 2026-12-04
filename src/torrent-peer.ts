@@ -51,6 +51,8 @@ export class TorrentPeer {
         });
       },
       close: () => {
+        // well ain't this dumb as shit
+        // how is this supposed to send... i'm ded
         this.signaller.send({
           message_id: TorrentUtils.random_string(),
           type: "BYE",

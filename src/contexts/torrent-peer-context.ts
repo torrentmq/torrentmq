@@ -68,9 +68,15 @@ export class TorrentPeerContext {
   }
 
   private _forward_msg(control: TorrentControlMessage) {
-    if (control.type === "PUBLISH")
+    if (control.type === "PUBLISH") {
       // use the weighted k-best forwarding alg
-      for (const { peer_id } of this._calculate_best_candidates()) {
+      const best_candidates = this._calculate_best_candidates().filter(
+        // don't include peer we got message from if we are connected
+        // waste of fucking bandwidth as they will not forward it
+        ({ peer_id }) => peer_id !== control.from,
+      );
+
+      for (const { peer_id } of best_candidates) {
         const entry = this._connected_peers.get(peer_id);
         if (!entry?.dc) continue;
         if (entry.dc && entry.dc.readyState === "open")
@@ -78,7 +84,7 @@ export class TorrentPeerContext {
             entry.dc.send(JSON.stringify(this._increment_hop_count(control)));
           } catch (e) {}
       }
-    else
+    } else
       // otherwise broadcast to all connected peers over DCs naively
       for (const [, entry] of this._connected_peers) {
         if (entry.dc && entry.dc.readyState === "open")
