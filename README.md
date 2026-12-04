@@ -8,9 +8,11 @@ Built on WebRTC DataChannels, TorrentMQ creates a partial mesh network between c
 
 Instead of sending every message through a central broker, messages are propagated across the peer network.
 
+<p align="center">
 [![npm version](https://img.shields.io/npm/v/torrentmq.svg)](https://www.npmjs.com/package/torrentmq)
 [![npm downloads](https://img.shields.io/npm/dt/torrentmq.svg)](https://www.npmjs.com/package/torrentmq)
 [![License](https://img.shields.io/github/license/torrentmq/torrentmq)](LICENSE)
+</p>
 
 ---
 
@@ -66,15 +68,15 @@ Each peer aims to maintain between 4 and 8 neighbouring connections by default, 
 
 TorrentMQ uses terminology inspired by traditional AMQP message brokers.
 
-| TorrentMQ | Traditional messaging concept |
-| --- | --- |
-| TorrentPeer | Network node |
-| TorrentSeeder | Exchange |
-| TorrentFurrow | Queue |
-| Plant | Message consumer |
-| Routing key | Message routing key |
-| ROOT | Active leader |
-| SHADOW | Standby leader |
+| TorrentMQ     | Traditional messaging concept |
+| ------------- | ----------------------------- |
+| TorrentPeer   | Network node                  |
+| TorrentSeeder | Exchange                      |
+| TorrentFurrow | Queue                         |
+| Plant         | Message consumer              |
+| Routing key   | Message routing key           |
+| ROOT          | Active leader                 |
+| SHADOW        | Standby leader                |
 
 ### Seeders
 
