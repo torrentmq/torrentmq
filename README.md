@@ -8,8 +8,9 @@ Built on WebRTC DataChannels, TorrentMQ creates a partial mesh network between c
 
 Instead of sending every message through a central broker, messages are propagated across the peer network.
 
-**GitHub:** https://github.com/torrentmq/torrentmq
-**npm:** https://www.npmjs.com/package/torrentmq
+[![npm version](https://img.shields.io/npm/v/torrentmq.svg)](https://www.npmjs.com/package/torrentmq)
+[![npm downloads](https://img.shields.io/npm/dt/torrentmq.svg)](https://www.npmjs.com/package/torrentmq)
+[![License](https://img.shields.io/github/license/torrentmq/torrentmq)](LICENSE)
 
 ---
 
