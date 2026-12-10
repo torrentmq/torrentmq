@@ -121,10 +121,17 @@ export class TorrentFurrow {
     }
 
     if (!callback) return;
-    this.ctx.plant_callbacks.add(callback);
+
+    const wrapped_callback: TorrentCallback = (msg) => {
+      callback(msg);
+
+      if (!params.no_ack) msg.ack();
+    };
+
+    this.ctx.plant_callbacks.add(wrapped_callback);
     return {
       unplant: () => {
-        this.ctx.plant_callbacks.delete(callback);
+        this.ctx.plant_callbacks.delete(wrapped_callback);
       },
     };
   }
