@@ -5,17 +5,22 @@ import { MockDataChannel } from "../helpers/mock-rtc";
 import { until } from "../helpers/async";
 
 async function make_ctx(size?: number) {
-  const ctx = new TorrentPeerContext(size);
+  const ctx = new TorrentPeerContext({ store_size: size });
   await until(() => ctx.identifier, { label: "identity" });
   return ctx;
 }
-function add_peer(ctx: TorrentPeerContext, id: string, opts: { distance?: number; open?: boolean } = {}) {
+function add_peer(
+  ctx: TorrentPeerContext,
+  id: string,
+  opts: { distance?: number; open?: boolean } = {},
+) {
   const dc = new MockDataChannel(id);
   if (opts.open !== false) dc.open();
   ctx.connected_peers.set(id, {
     pc: {} as any,
     dc: dc as any,
-    stats: opts.distance === undefined ? undefined : { distance: opts.distance },
+    stats:
+      opts.distance === undefined ? undefined : { distance: opts.distance },
   });
   return dc;
 }
@@ -26,10 +31,21 @@ const publish_msg = (from: string, hop = 0, id = `ctl-${Math.random()}`) =>
     type: "PUBLISH",
     seeder: { id: "s", name: "orders" },
     artifacts: { public_key: {}, signature: "sig", timestamp: 1 },
-    message: { body: "enc", properties: { headers: { hop_count: hop } }, artifacts: {} },
+    message: {
+      body: "enc",
+      properties: { headers: { hop_count: hop } },
+      artifacts: {},
+    },
   }) as any;
 const ack_msg = (from = "origin", id = `ctl-${Math.random()}`) =>
-  ({ control_id: id, from, type: "ACK", message_id: "m", seeder: { id: "s", name: "orders" }, artifacts: {} }) as any;
+  ({
+    control_id: id,
+    from,
+    type: "ACK",
+    message_id: "m",
+    seeder: { id: "s", name: "orders" },
+    artifacts: {},
+  }) as any;
 
 describe("TorrentPeerContext identity", () => {
   it("derives a 43-char base64url identifier asynchronously", async () => {
@@ -39,7 +55,9 @@ describe("TorrentPeerContext identity", () => {
     expect(ctx.identifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
   it("two contexts get different identities", async () => {
-    expect((await make_ctx()).identifier).not.toBe((await make_ctx()).identifier);
+    expect((await make_ctx()).identifier).not.toBe(
+      (await make_ctx()).identifier,
+    );
   });
   it("uses the supplied store size (default 1024)", async () => {
     const ctx = await make_ctx(2);
@@ -54,7 +72,11 @@ describe("publish(): signing a fresh control message", () => {
   it("adds from, control_id and a signature that verifies over the canonical bytes", async () => {
     const ctx = await make_ctx();
     const dc = add_peer(ctx, "p1");
-    await ctx.publish({ type: "ACK", message_id: "m1", seeder: { id: "s", name: "orders" } } as any);
+    await ctx.publish({
+      type: "ACK",
+      message_id: "m1",
+      seeder: { id: "s", name: "orders" },
+    } as any);
 
     expect(dc.sent).toHaveLength(1);
     const wire = dc.sent_json[0];
@@ -74,7 +96,12 @@ describe("publish(): signing a fresh control message", () => {
   it("strips undefined fields before signing so the receiver can re-verify", async () => {
     const ctx = await make_ctx();
     const dc = add_peer(ctx, "p1");
-    await ctx.publish({ type: "ACK", message_id: "m", seeder: { id: "s", name: "n" }, to: undefined } as any);
+    await ctx.publish({
+      type: "ACK",
+      message_id: "m",
+      seeder: { id: "s", name: "n" },
+      to: undefined,
+    } as any);
     expect(dc.sent_json[0]).not.toHaveProperty("to");
   });
 
