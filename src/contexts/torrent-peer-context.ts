@@ -3,6 +3,7 @@ import type {
   TorrentControlMessage,
   TorrentSignalMessage,
   TorrentPeerEntry,
+  TorrentAckCallbackEntry,
   DistributiveOmit,
 } from "../torrent-types";
 import { TorrentLRUCache } from "../torrent-lru";
@@ -23,6 +24,9 @@ export class TorrentPeerContext {
     string,
     TorrentControlMessage | TorrentSignalMessage
   >;
+  private _pending_acks = new TorrentLRUCache<string, TorrentAckCallbackEntry>(
+    1024,
+  );
 
   constructor(size?: number) {
     this._store = new TorrentLRUCache<
@@ -42,6 +46,10 @@ export class TorrentPeerContext {
     TorrentControlMessage | TorrentSignalMessage
   > {
     return this._store;
+  }
+
+  get pending_acks(): TorrentLRUCache<string, TorrentAckCallbackEntry> {
+    return this._pending_acks;
   }
 
   get connected_peers(): Map<string, TorrentPeerEntry> {

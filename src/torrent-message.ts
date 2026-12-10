@@ -18,13 +18,22 @@ export class TorrentMessage {
   constructor(
     ctx: TorrentSeederContext | TorrentFurrowContext,
     body: TorrentMessageBody,
-    params?: TorrentMessageParams,
+    arg3?: TorrentMessageParams | TorrentMessageProperties,
+    arg4?: TorrentMessageParams | TorrentMessageProperties,
   ) {
     this.ctx = ctx;
-
     this.body = body;
-    this.on_ack = params?.on_ack;
-    this.properties = {
+
+    let params: TorrentMessageParams | null = null;
+    let properties: TorrentMessageProperties | null = null;
+
+    for (const arg of [arg3, arg4]) {
+      if (TorrentUtils.is_message_params(arg)) params = arg;
+      else if (arg !== undefined) properties = arg;
+    }
+
+    this.on_ack = properties ? undefined : params?.on_ack;
+    this.properties = properties ?? {
       headers: {
         hop_count: 0,
         source:
@@ -44,15 +53,18 @@ export class TorrentMessage {
   }
 
   ack(): void {
+    const to = this.properties.headers?.source;
     if (this.ctx instanceof TorrentSeederContext)
       this.ctx.ctx.publish({
         type: "ACK",
+        to,
         message_id: this.properties.message_id!,
         seeder: { id: this.ctx.identifier, name: this.ctx.name },
       });
     else if (this.ctx instanceof TorrentFurrowContext)
       this.ctx.peer_ctx.publish({
         type: "ACK",
+        to,
         message_id: this.properties.message_id!,
         seeder: {
           id: this.ctx.seeder_ctx.identifier,

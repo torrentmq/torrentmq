@@ -10,6 +10,7 @@ import { TorrentMessage } from "../torrent-message";
 import { TorrentError } from "../torrent-error";
 import { TorrentIdentity } from "../torrent-identity";
 import { TorrentEphemeral } from "../torrent-ephemeral";
+import { TORRENT_DEFAULT_ACK_TTL } from "../torrent-consts";
 
 export class TorrentSeederContext {
   protected identity!: TorrentIdentity;
@@ -94,12 +95,22 @@ export class TorrentSeederContext {
       // all we care about is the message decryption tbh
       const signature = await this.identity.sign(encrypted_message_body);
 
+      if (msg.on_ack)
+        this.ctx.pending_acks.set(msg.properties.message_id!, {
+          cb: msg.on_ack,
+          expires_at:
+            Date.now() + (msg.properties.ttl ?? TORRENT_DEFAULT_ACK_TTL),
+        });
+
       this.ctx.publish({
         type: "PUBLISH",
         seeder: { id: this._identifier, name: this.name },
         message: {
           body: encrypted_message.body,
-          properties: msg?.properties,
+          properties: {
+            ...msg?.properties,
+            headers: { ...msg?.properties?.headers, hop_count: 0 },
+          },
           artifacts: {
             timestamp: Date.now(),
             mac,
@@ -218,6 +229,7 @@ export class TorrentSeederContext {
       async (msg) => {
         if (!TorrentUtils.is_control_message(msg)) return;
         if (msg.from === this.ctx.identifier) return;
+        if (msg?.to && msg.to !== this.ctx.identifier) return;
         if (msg.seeder.name !== this.name || msg.furrow) return;
         switch (msg.type) {
           case "PULSE": {
@@ -377,6 +389,13 @@ export class TorrentSeederContext {
             this._reset_election_timeout();
 
             this._flush_unsent();
+            break;
+          }
+
+          case "ACK": {
+            const entry = this.ctx.pending_acks.delete(msg.message_id);
+            if (!entry || entry.expires_at < Date.now()) return; // unknown, or too late
+            entry.cb(msg);
             break;
           }
         }

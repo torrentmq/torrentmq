@@ -29,8 +29,14 @@ export class TorrentEmitter<TEvent extends string> {
   protected emit<T>(event: TEvent, payload?: T) {
     const handlers = this._events.get(event);
     if (!handlers) return;
-    for (const h of handlers) {
-      h(payload);
+    for (const h of [...handlers]) {
+      try {
+        const r = h(payload) as unknown;
+        if (r instanceof Promise)
+          r.catch((e) => console.error(`[${event}] listener rejected`, e));
+      } catch (e) {
+        console.error(`[${event}] listener threw`, e);
+      }
     }
   }
 }

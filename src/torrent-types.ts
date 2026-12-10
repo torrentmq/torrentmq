@@ -172,6 +172,11 @@ export type TorrentSubscription = {
   unplant(): void;
 };
 
+export type TorrentAckCallbackEntry = {
+  cb: TorrentAckCallback;
+  expires_at: ReturnType<typeof setTimeout>;
+};
+
 // Additional types
 
 export type KeyFormat = "raw" | "pkcs8" | "spki" | "jwk" | "crypto";

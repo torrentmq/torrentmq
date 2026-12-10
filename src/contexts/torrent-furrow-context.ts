@@ -13,6 +13,7 @@ import { TorrentError } from "../torrent-error";
 import { TorrentIdentity } from "../torrent-identity";
 import { TorrentEphemeral } from "../torrent-ephemeral";
 import { TorrentMessage } from "../torrent-message";
+import { TORRENT_DEFAULT_ACK_TTL } from "../torrent-consts";
 
 export class TorrentFurrowContext {
   protected identity!: TorrentIdentity;
@@ -113,13 +114,23 @@ export class TorrentFurrowContext {
       // why the fuck did i do this comment above twice
       const signature = await this.identity.sign(encrypted_message_body);
 
+      if (msg.on_ack)
+        this.peer_ctx.pending_acks.set(msg.properties.message_id!, {
+          cb: msg.on_ack,
+          expires_at:
+            Date.now() + (msg.properties.ttl ?? TORRENT_DEFAULT_ACK_TTL),
+        });
+
       this.peer_ctx.publish({
         type: "PUBLISH",
         seeder: { id: this.ctx.identifier, name: this.ctx.name },
         furrow: { id: this._identifier, name: this.name },
         message: {
           body: encrypted_message.body,
-          properties: msg?.properties,
+          properties: {
+            ...msg?.properties,
+            headers: { ...msg?.properties?.headers, hop_count: 0 },
+          },
           artifacts: {
             timestamp: Date.now(),
             mac,
@@ -269,6 +280,7 @@ export class TorrentFurrowContext {
       async (msg) => {
         if (!TorrentUtils.is_control_message(msg)) return;
         if (msg.from === this.peer_ctx.identifier) return;
+        if (msg?.to && msg.to !== this.peer_ctx.identifier) return;
         if (msg.seeder.name !== this.ctx.name) return;
         if (msg.furrow && msg.furrow.name !== this.name) return;
 
@@ -309,6 +321,7 @@ export class TorrentFurrowContext {
             const message = new TorrentMessage(
               this,
               message_body as TorrentMessageBody,
+              msg.message.properties,
             );
 
             // handle different seeder types
@@ -499,6 +512,13 @@ export class TorrentFurrowContext {
                 this._reset_election_timeout();
 
                 this._flush_unsent();
+                break;
+              }
+
+              case "ACK": {
+                const entry = this.peer_ctx.pending_acks.delete(msg.message_id);
+                if (!entry || entry.expires_at < Date.now()) return; // unknown, or too late
+                entry.cb(msg);
                 break;
               }
             }
