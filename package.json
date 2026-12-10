@@ -13,7 +13,13 @@
     }
   },
   "scripts": {
-    "build": "tsdown"
+    "build": "tsdown",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:int": "vitest run test/integration --exclude test/integration/webrtc-real.test.ts",
+    "test:webrtc": "vitest run test/integration/webrtc-real.test.ts",
+    "test:known": "vitest run test/known-issues",
+    "test:cov": "vitest run --coverage"
   },
   "keywords": [
     "webrtc",
@@ -39,7 +45,10 @@
     "url": "git+https://github.com/torrentmq/torrentmq.git"
   },
   "devDependencies": {
+    "@roamhq/wrtc": "^0.10.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsdown": "^0.23.8",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -7,3 +7,4 @@
 - [ ] transfer routing_keys modifications between all instances of a furrow?
 - [x] write new docs
 - [ ] handle message on ack
+- [x] set up proper testing
