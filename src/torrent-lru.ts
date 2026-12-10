@@ -74,8 +74,10 @@ export class TorrentLRUCache<K, V> extends TorrentEmitter<"set"> {
   delete(key: K): V | undefined {
     const node = this.map.get(key);
     if (!node) return undefined;
+
     this.remove(node);
     this.map.delete(key);
+
     return node.value;
   }
 
