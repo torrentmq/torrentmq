@@ -35,19 +35,26 @@ export class TorrentUtils {
       .join("");
   }
 
-  static is_message_params(arg: unknown): arg is TorrentMessageParams {
+  static is_message_params(obj: unknown): obj is TorrentMessageParams {
     return (
-      arg !== null &&
-      typeof arg === "object" &&
-      ("routing_key" in arg || "on_ack" in arg)
+      obj !== null &&
+      typeof obj === "object" &&
+      ("routing_key" in obj || "ttl" in obj || "on_ack" in obj) &&
+      (!("routing_key" in obj) || typeof obj.routing_key === "string") &&
+      (!("ttl" in obj) || typeof obj.ttl === "number") &&
+      (!("on_ack" in obj) || typeof obj.on_ack === "function")
     );
   }
 
-  static is_control_message(obj: any): obj is TorrentControlMessage {
+  static is_control_message(obj: unknown): obj is TorrentControlMessage {
     return (
-      obj &&
+      obj !== null &&
+      typeof obj === "object" &&
+      "control_id" in obj &&
       typeof obj.control_id === "string" &&
+      "from" in obj &&
       typeof obj.from === "string" &&
+      "type" in obj &&
       typeof obj.type === "string"
     );
   }
@@ -125,11 +132,21 @@ export class TorrentUtils {
           const sorted_values = Array.from(val).sort().map(encode);
           return { t: "set", v: sorted_values, id: ref_id };
         }
+        if (val instanceof DataView)
+          return {
+            t: "dataview",
+            v: Array.from(
+              new Uint8Array(val.buffer, val.byteOffset, val.byteLength),
+            ),
+            id: ref_id,
+          };
         if (ArrayBuffer.isView(val))
           return {
             t: "typed",
             c: val.constructor.name,
-            v: Array.from(val as unknown as ArrayLike<number>),
+            v: Array.from(val as unknown as ArrayLike<number | bigint>, (x) =>
+              typeof x === "bigint" ? x.toString() : x,
+            ),
             id: ref_id,
           };
         if (val instanceof ArrayBuffer)
@@ -206,7 +223,46 @@ export class TorrentUtils {
           return s;
         }
         case "typed": {
-          const arr = new (globalThis as Record<string, any>)[node.c](node.v);
+          let arr: ArrayBufferView;
+
+          switch (node.c) {
+            case "Int8Array":
+              arr = new Int8Array(node.v as number[]);
+              break;
+            case "Uint8Array":
+              arr = new Uint8Array(node.v as number[]);
+              break;
+            case "Uint8ClampedArray":
+              arr = new Uint8ClampedArray(node.v as number[]);
+              break;
+            case "Int16Array":
+              arr = new Int16Array(node.v as number[]);
+              break;
+            case "Uint16Array":
+              arr = new Uint16Array(node.v as number[]);
+              break;
+            case "Int32Array":
+              arr = new Int32Array(node.v as number[]);
+              break;
+            case "Uint32Array":
+              arr = new Uint32Array(node.v as number[]);
+              break;
+            case "Float32Array":
+              arr = new Float32Array(node.v as number[]);
+              break;
+            case "Float64Array":
+              arr = new Float64Array(node.v as number[]);
+              break;
+            case "BigInt64Array":
+              arr = new BigInt64Array(node.v.map(BigInt));
+              break;
+            case "BigUint64Array":
+              arr = new BigUint64Array(node.v.map(BigInt));
+              break;
+            default:
+              throw new TorrentError("Unsupported typed array: " + node.c);
+          }
+
           refs.set(node.id, arr);
           return arr;
         }
@@ -222,10 +278,32 @@ export class TorrentUtils {
           return a;
         }
         case "obj": {
-          const o: Record<string, unknown> = {};
+          const o = Object.create(null) as Record<string, unknown>;
+
           refs.set(node.id, o);
-          for (const k in node.v) o[k] = decode(node.v[k]);
+
+          for (const k of Object.keys(node.v)) {
+            if (node.v[k] === undefined)
+              throw new TorrentError(
+                "Invalid object node: missing value for " + k,
+              );
+
+            Object.defineProperty(o, k, {
+              value: decode(node.v[k]),
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            });
+          }
+
           return o;
+        }
+        case "dataview": {
+          const buffer = new Uint8Array(node.v).buffer;
+          const view = new DataView(buffer);
+
+          refs.set(node.id, view);
+          return view;
         }
       }
     }
@@ -498,7 +576,11 @@ export class TorrentUtils {
             )
           : raw_key;
 
-      return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
+      return await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        encrypted,
+      );
     } catch {
       return null; // caller must guard
     }

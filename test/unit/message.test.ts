@@ -8,7 +8,7 @@ const ctx = {} as any;
 
 describe("TorrentMessage construction", () => {
   it("fills in default headers and properties", () => {
-    const m = new TorrentMessage(ctx, "hello", { source: "peer-1", routing_key: "rk", ttl: 30 });
+    const m = new TorrentMessage(ctx, "hello", { routing_key: "rk", ttl: 30 });
     expect(m.body).toBe("hello");
     expect(m.properties).toMatchObject({
       routing_key: "rk",
@@ -17,7 +17,7 @@ describe("TorrentMessage construction", () => {
       body_size: 5,
       headers: {
         hop_count: 0,
-        source: "peer-1",
+        source: undefined, // there is no actual ctx hence expect undefined
         retry_count: 0,
         re_delivered: false,
         schema_version: package_json.version,
@@ -51,7 +51,7 @@ describe("TorrentMessage construction", () => {
 
   it("keeps the on_ack callback", () => {
     const on_ack = vi.fn();
-    expect(new TorrentMessage(ctx, "x", { source: "s", on_ack }).on_ack).toBe(on_ack);
+    expect(new TorrentMessage(ctx, "x", { on_ack }).on_ack).toBe(on_ack);
   });
 
   it("works without params", () => {
@@ -64,11 +64,14 @@ describe("TorrentMessage construction", () => {
 describe("TorrentMessage.ack()", () => {
   it("from a seeder context publishes an ACK carrying the seeder identity", () => {
     const publish = vi.fn();
-    const seeder_ctx = Object.assign(Object.create(TorrentSeederContext.prototype), {
-      _identifier: "seeder-id",
-      name: "orders",
-      ctx: { publish },
-    });
+    const seeder_ctx = Object.assign(
+      Object.create(TorrentSeederContext.prototype),
+      {
+        _identifier: "seeder-id",
+        name: "orders",
+        ctx: { publish },
+      },
+    );
     const m = new TorrentMessage(seeder_ctx, "x");
     m.ack();
     expect(publish).toHaveBeenCalledWith({
@@ -80,12 +83,19 @@ describe("TorrentMessage.ack()", () => {
 
   it("from a furrow context publishes an ACK carrying seeder and furrow identity", () => {
     const publish = vi.fn();
-    const seeder_ctx = { identifier: "seeder-id", name: "orders", ctx: { publish } };
-    const furrow_ctx = Object.assign(Object.create(TorrentFurrowContext.prototype), {
-      _identifier: "furrow-id",
-      name: "q1",
-      ctx: seeder_ctx,
-    });
+    const seeder_ctx = {
+      identifier: "seeder-id",
+      name: "orders",
+      ctx: { publish },
+    };
+    const furrow_ctx = Object.assign(
+      Object.create(TorrentFurrowContext.prototype),
+      {
+        _identifier: "furrow-id",
+        name: "q1",
+        ctx: seeder_ctx,
+      },
+    );
     const m = new TorrentMessage(furrow_ctx, "x");
     m.ack();
     expect(publish).toHaveBeenCalledWith({

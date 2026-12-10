@@ -359,7 +359,7 @@ export class TorrentFurrowContext {
                 if (
                   msg.term > this.current.term ||
                   (msg.term === this.current.term &&
-                    msg.seeder.id.localeCompare(this.current.root) < 0)
+                    msg.furrow.id.localeCompare(this.current.root) < 0)
                 ) {
                   // we heard from the current leader, so step down if we thought
                   // we were the leader, and wait for the next pulse before we
@@ -458,7 +458,7 @@ export class TorrentFurrowContext {
               }
 
               case "EPH_KEY_EXCHANGE": {
-                if (msg.to !== this.ctx.identifier) return;
+                if (msg.to !== this.peer_ctx.identifier) return;
                 const exchange = this.eph_exchanges.get(msg.from);
                 if (!exchange) return;
 

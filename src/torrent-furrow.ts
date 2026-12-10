@@ -80,7 +80,6 @@ export class TorrentFurrow {
 
     const message = new TorrentMessage(this.ctx, body, {
       ...params,
-      source: this.peer_ctx.identifier,
     });
 
     await this.ctx.publish(message);

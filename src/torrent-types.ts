@@ -21,7 +21,6 @@ export type TorrentMessageProperties = {
 };
 
 export type TorrentMessageParams = {
-  source: string;
   routing_key?: string;
   ttl?: number;
   on_ack?: TorrentAckCallback;
@@ -198,10 +197,16 @@ type DateNode = { t: "date"; v: string; id: number };
 type RegexNode = { t: "regex"; v: [string, string]; id: number };
 type MapNode = { t: "map"; v: [Node, Node][]; id: number };
 type SetNode = { t: "set"; v: Node[]; id: number };
-type TypedArrayNode = { t: "typed"; c: string; v: number[]; id: number };
+type TypedArrayNode = {
+  t: "typed";
+  c: string;
+  v: (number | string)[];
+  id: number;
+};
 type ArrayBufferNode = { t: "arraybuffer"; v: number[]; id: number };
 type ArrayNode = { t: "arr"; v: Node[]; id: number };
 type ObjectNode = { t: "obj"; v: Record<string, Node>; id: number };
+type DataViewNode = { t: "dataview"; v: number[]; id: number };
 
 export type Node =
   | PrimitiveNode
@@ -213,4 +218,5 @@ export type Node =
   | TypedArrayNode
   | ArrayBufferNode
   | ArrayNode
-  | ObjectNode;
+  | ObjectNode
+  | DataViewNode;

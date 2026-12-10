@@ -27,7 +27,10 @@ export class TorrentMessage {
     this.properties = {
       headers: {
         hop_count: 0,
-        source: params?.source,
+        source:
+          ctx instanceof TorrentSeederContext
+            ? ctx.ctx?.identifier
+            : ctx.peer_ctx?.identifier,
         schema_version: package_json.version,
         retry_count: 0,
         re_delivered: false,
