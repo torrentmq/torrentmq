@@ -24,15 +24,23 @@ export class TorrentPeerContext {
     string,
     TorrentControlMessage | TorrentSignalMessage
   >;
-  private _pending_acks = new TorrentLRUCache<string, TorrentAckCallbackEntry>(
-    1024,
-  );
+  private _pending_acks: TorrentLRUCache<string, TorrentAckCallbackEntry>;
 
-  constructor(size?: number) {
+  constructor({
+    store_size,
+    pending_acks_size,
+  }: {
+    store_size?: number;
+    pending_acks_size?: number;
+  }) {
     this._store = new TorrentLRUCache<
       string,
       TorrentControlMessage | TorrentSignalMessage
-    >(size ?? 1024);
+    >(store_size ?? 1024);
+
+    this._pending_acks = new TorrentLRUCache<string, TorrentAckCallbackEntry>(
+      pending_acks_size ?? Math.floor((store_size ?? 1024) * 0.4),
+    );
 
     this._initialize().then();
   }

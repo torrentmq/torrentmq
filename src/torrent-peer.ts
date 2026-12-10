@@ -22,6 +22,7 @@ export class TorrentPeer {
 
   constructor({
     store_size = 1024,
+    pending_acks_size,
     min_cluster_size = 4,
     max_cluster_size = 8,
     stats_refresh_interval = 60000,
@@ -30,6 +31,7 @@ export class TorrentPeer {
   }: TorrentPeerOptions & {
     server_url?: TorrentWebSocketUrl;
     store_size?: number;
+    pending_acks_size?: number;
   } = {}) {
     this.options = {
       min_cluster_size,
@@ -37,7 +39,7 @@ export class TorrentPeer {
       stats_refresh_interval,
       partition_heal_interval,
     };
-    this.ctx = new TorrentPeerContext(store_size);
+    this.ctx = new TorrentPeerContext({ store_size, pending_acks_size });
     this.signaller = new TorrentSignaller();
 
     this.signaller.connect(server_url);
