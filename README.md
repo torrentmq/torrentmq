@@ -188,6 +188,68 @@ The supported topic wildcards are:
 
 ---
 
+## Message Acknowledgements
+
+TorrentMQ supports message acknowledgements (ACKs), allowing consumers to explicitly confirm successful message processing.
+
+When a message is acknowledged using msg.ack(), the consumer signals that it has successfully received and processed the message. Publishers can also register an on_ack callback to be notified when an acknowledgement is received.
+
+### Publishing with acknowledgement callbacks
+
+Pass an on_ack callback when publishing a message:
+
+```typescript
+seeder.send(
+  { text, user: usr_name },
+  {
+    on_ack: () => console.log("Message acknowledged"),
+  },
+);
+```
+
+The callback is invoked when the corresponding message acknowledgement is received.
+
+### Acknowledging consumed messages
+
+Consumers can explicitly acknowledge messages after processing them:
+
+```typescript
+furrow.plant((msg) => {
+  console.log("Received message:", msg.body);
+
+  msg.ack();
+});
+```
+
+### Configuring acknowledgement behaviour
+
+Acknowledgement behaviour can also be configured when registering a consumer using the no_ack option:
+
+```typescript
+furrow.plant({ no_ack: false }, (msg) => {
+  console.log("Received message:", msg.body);
+
+  if (typeof msg.body === "string") msg.ack();
+});
+```
+
+Setting no_ack: false enables manual acknowledgement, requiring consumers to explicitly call msg.ack().
+
+### Acknowledgement semantics
+
+Acknowledgements are based on individual peer delivery, not global delivery confirmation.
+
+When a message is routed to multiple peers, the publisher considers the message acknowledged as soon as it receives an ACK from a single peer that is intended to receive that message.
+
+TorrentMQ does not wait for acknowledgements from every intended recipient. This is an architectural limitation of its decentralised design because no single peer has a complete overview of the entire network or global knowledge of all message recipients and their delivery states.
+
+Consequently, an acknowledgement confirms that at least one intended peer has acknowledged the message, not that every intended recipient has received or processed it.
+
+> [!note]
+> Message acknowledgements provide a mechanism for coordinating delivery and processing, but do not independently guarantee exactly-once delivery, global delivery confirmation or durable message persistence.
+
+---
+
 ## Distributed architecture
 
 ### Leader election
