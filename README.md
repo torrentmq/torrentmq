@@ -225,8 +225,8 @@ furrow.plant({ no_ack: true }, (msg) => {
 
 The no_ack option controls whether messages are acknowledged automatically after the consumer callback executes.
 
-- no_ack: true - Manual acknowledgement. The consumer must explicitly call msg.ack().
-- no_ack: false - Automatic acknowledgement. TorrentMQ calls msg.ack() immediately after the callback returns.
+- `no_ack: true` - Manual acknowledgement. The consumer must explicitly call msg.ack().
+- `no_ack: false` - Automatic acknowledgement. TorrentMQ calls msg.ack() immediately after the callback returns.
 
 For example, with manual acknowledgement:
 
