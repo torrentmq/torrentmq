@@ -211,10 +211,10 @@ The callback is invoked when the corresponding message acknowledgement is receiv
 
 ### Acknowledging consumed messages
 
-Consumers can explicitly acknowledge messages after processing them:
+By default, no_ack is set to true, meaning messages are not automatically acknowledged. Consumers must explicitly call msg.ack() after processing a message.
 
 ```typescript
-furrow.plant((msg) => {
+furrow.plant({ no_ack: true }, (msg) => {
   console.log("Received message:", msg.body);
 
   msg.ack();
@@ -223,17 +223,28 @@ furrow.plant((msg) => {
 
 ### Configuring acknowledgement behaviour
 
-Acknowledgement behaviour can also be configured when registering a consumer using the no_ack option:
+The no_ack option controls whether messages are acknowledged automatically after the consumer callback executes.
+
+- no_ack: true - Manual acknowledgement. The consumer must explicitly call msg.ack().
+- no_ack: false - Automatic acknowledgement. TorrentMQ calls msg.ack() immediately after the callback returns.
+
+For example, with manual acknowledgement:
 
 ```typescript
-furrow.plant({ no_ack: false }, (msg) => {
+furrow.plant((msg) => {
   console.log("Received message:", msg.body);
 
   if (typeof msg.body === "string") msg.ack();
 });
 ```
 
-Setting no_ack: false enables manual acknowledgement, requiring consumers to explicitly call msg.ack().
+Or with automatic acknowledgement:
+
+```typescript
+furrow.plant({ no_ack: false }, (msg) => {
+  console.log("Received message:", msg.body);
+});
+```
 
 ### Acknowledgement semantics
 
