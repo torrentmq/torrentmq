@@ -1,611 +1,336 @@
-# Torrent — Decentralised Pub/Sub over WebRTC
+# TorrentMQ
 
-Torrent is a browser-native peer-to-peer messaging library. It builds a self-healing mesh network of WebRTC data channels, then layers a publish/subscribe broker on top — giving you encrypted, authenticated message delivery without a central server handling your traffic.
+### Decentralised publish/subscribe messaging over WebRTC.
 
----
+TorrentMQ is an experimental peer-to-peer messaging library that explores how a distributed message broker can operate without relying on a central server to route application messages.
 
-## Table of Contents
+Built on WebRTC DataChannels, TorrentMQ creates a partial mesh network between connected peers and provides an AMQP-inspired messaging abstraction with exchanges, queues, routing keys and message consumers.
 
-1. [Architecture overview](#architecture-overview)
-2. [Core concepts](#core-concepts)
-3. [Quick start](#quick-start)
-4. [API reference](#api-reference)
-   - [TorrentPeer](#torrentpeer)
-   - [TorrentSeeder](#torrentseeder)
-   - [TorrentFurrow](#torrentfurrow)
-   - [TorrentMessage](#torrentmessage)
-   - [TorrentSignaller](#torrentsignaller)
-   - [TorrentSignallingServer](#torrentsignallingserver)
-5. [Security model](#security-model)
-6. [Leader election](#leader-election)
-7. [Message routing](#message-routing)
-8. [Network layer](#network-layer)
-9. [Utility classes](#utility-classes)
-10. [Type reference](#type-reference)
-11. [Configuration](#configuration)
-12. [Running a signalling server](#running-a-signalling-server)
+Instead of sending every message through a central broker, messages are propagated across the peer network.
+
+[![npm version](https://img.shields.io/npm/v/torrentmq.svg)](https://www.npmjs.com/package/torrentmq)
+[![npm downloads](https://img.shields.io/npm/dt/torrentmq.svg)](https://www.npmjs.com/package/torrentmq)
+[![License](https://img.shields.io/github/license/torrentmq/torrentmq)](LICENSE)
 
 ---
 
-## Architecture overview
+## Why TorrentMQ?
 
-```
-Browser A                                   Browser B                    Browser C
-┌────────────────────────────┐              ┌─────────────┐              ┌─────────────┐
-│ TorrentPeer                │◄────DC──────►│ TorrentPeer │◄────DC──────►│ TorrentPeer │
-│                            │              │             │              │             │
-│  TorrentSeeder "orders"    │              │             │              │             │
-│    TorrentFurrow "uk"      │              │             │              │             │
-└────────────────────────────┘              └─────────────┘              └─────────────┘
-              │                                    │                            │
-              └────────────────────────────────────┴────────────────────────────┘
-                               WebSocket
-                         TorrentSignallingServer
-                        (used for ICE/SDP only)
-```
+Traditional message brokers such as RabbitMQ and Redis typically rely on dedicated infrastructure to coordinate message delivery.
 
-Peers discover each other through a lightweight WebSocket signalling server. Once a WebRTC data channel is open, all control and message traffic moves peer-to-peer; the signalling server is only consulted again for ICE candidates and partition recovery.
+TorrentMQ explores an alternative architecture: distributing messaging responsibilities across a network of connected peers.
 
----
+The project combines WebRTC peer-to-peer networking with familiar message broker concepts.
+
+### Key features
+
+- **Peer-to-peer messaging:** Direct communication using WebRTC RTCDataChannels.
+- **Partial mesh networking:** Peers maintain a bounded set of neighbouring connections.
+- **Publish/subscribe messaging:** Organise communication using named seeders and furrows.
+- **Multiple routing modes:** Direct, fanout and topic-based message routing.
+- **Distributed leadership:** ROOT and SHADOW roles with leader election and reconciliation.
+- **Encrypted payloads:** AES-GCM encryption with ephemeral ECDH key exchange.
+- **Cryptographic identities:** ECDSA P-256 identities for signing and authentication mechanisms.
+- **Network-aware forwarding:** Peer selection based on WebRTC connection quality.
+- **Message deduplication:** LRU caching to reduce duplicate message processing.
+
+## Architecture
+
+TorrentMQ consists of two main networking layers.
+
+### 1. Signalling
+
+TorrentMQ uses a lightweight WebSocket signalling server to facilitate peer discovery and coordinate the establishment of WebRTC connections between peers.
+
+The signalling server is responsible for handling the initial connection handshake, including the exchange of SDP offers, SDP answers and ICE candidates required to establish WebRTC DataChannels.
+
+The signalling server acts purely as a **signalling layer** and is not involved in application-level messaging. No application messages are transmitted through this layer. Its sole purpose is to help peers discover one another and establish direct connections.
+
+### 2. Peer-to-peer messaging
+
+Once WebRTC DataChannels have been successfully established, peers communicate directly with one another over the resulting peer-to-peer connections.
+
+All application messaging takes place across these direct connections, without passing through the signalling server or relying on a central message broker.
+
+This includes message publishing, delivery, routing and the exchange of network-level control information between connected peers.
+
+By separating connection establishment from message transport, TorrentMQ keeps the signalling infrastructure independent of the messaging network itself. The signalling server facilitates the formation of the network, while the connected peers handle communication and message propagation.
+
+### Network topology
+
+TorrentMQ uses a partial mesh rather than connecting every peer directly to every other peer.
+
+Each peer aims to maintain between 4 and 8 neighbouring connections by default, with network heuristics helping select connections based on observed quality.
 
 ## Core concepts
 
-**TorrentPeer** — the network node. Each browser tab is one peer. Peers form a cluster of 4–8 connections, self-heal when peers leave, and forward messages using a weighted k-best forwarding algorithm.
+TorrentMQ uses terminology inspired by traditional AMQP message brokers.
 
-**TorrentSeeder** — analogous to an exchange in AMQP. A seeder has a name, an ECDSA identity, and an AES-GCM swarm key used to encrypt all messages it carries. Multiple peers can host a seeder with the same name; one is elected _master_ and the others become _shadows_.
+| TorrentMQ     | Traditional messaging concept |
+| ------------- | ----------------------------- |
+| TorrentPeer   | Network node                  |
+| TorrentSeeder | Exchange                      |
+| TorrentFurrow | Queue                         |
+| Plant         | Message consumer              |
+| Routing key   | Message routing key           |
+| ROOT          | Active leader                 |
+| SHADOW        | Standby leader                |
 
-**TorrentFurrow** — analogous to a queue. A furrow belongs to a seeder, has its own identity and swarm key, and can be _planted_ (subscribed) or _bound_ (registered for routing). Like seeders, furrows participate in leader election independently.
+### Seeders
 
-**Master / Shadow** — only the master seeder or furrow signs and publishes messages. If the master disappears, a shadow promotes itself after a randomised failover window (default 3–4 seconds) to avoid split-brain.
+A seeder represents a messaging exchange within the peer network.
 
-**Swarm key** — a 256-bit AES-GCM key shared among all peers that hold the same seeder or furrow. It is exchanged over an ephemeral ECDH tunnel and rotated every 10 minutes by the master.
+Seeders support different routing strategies:
+
+- `direct` - Route messages using matching routing keys.
+- `fanout` - Broadcast messages to child furrows.
+- `topic` - Route messages using wildcard patterns.
+
+### Furrows
+
+A furrow represents a queue attached to a seeder.
+
+Consumers subscribe to furrows using `plant()` callbacks. Furrows can also bind to routing keys to filter incoming messages.
 
 ---
 
-## Quick start
+## Getting started
 
-### Install
+### Installation
 
 ```bash
 npm install torrentmq
 ```
 
-### Start a signalling server (Node.js)
-
-```typescript
-import { TorrentSignallingServer } from "torrentmq";
-
-new TorrentSignallingServer();
-// Listens on ws://localhost:6767/ws by default
-```
-
-### Connect a peer and send a message
+### Connecting a peer
 
 ```typescript
 import { TorrentPeer } from "torrentmq";
 
-const peer = new TorrentPeer();
-
-peer.on("signaller_connected", async () => {
-  // Create a seeder (exchange)
-  const seeder = await peer.seeder("orders");
-
-  // Send a message on the seeder
-  seeder.send({ type: "order_placed", id: 42 });
+const peer = new TorrentPeer({
+  server_url: "wss://your-signalling-server.example.com/ws",
+  min_cluster_size: 4,
+  max_cluster_size: 8,
 });
 ```
 
-### Receive messages
+Each TorrentPeer represents a node participating in the peer network.
+
+### Publishing a message
+
+Create a seeder and publish a message:
 
 ```typescript
-import { TorrentPeer } from "torrentmq";
+const seeder = peer.seeder("analytics", {
+  type: "fanout",
+});
 
-const peer = new TorrentPeer();
-
-peer.on("signaller_connected", async () => {
-  const seeder = await peer.seeder("orders");
-
-  // Create a furrow (queue) and subscribe
-  const furrow = await seeder.furrow("uk-orders");
-  furrow.bind();
-  furrow.plant((message) => {
-    console.log("received:", message.body);
-  });
+await seeder.send({
+  event: "USER_CLICK",
+  userId: "usr_99",
+  timestamp: Date.now(),
 });
 ```
 
-### Furrow with a routing key
+### Subscribing to messages
+
+Create a furrow and register a consumer:
 
 ```typescript
-const furrow = await seeder.furrow("uk-orders");
-furrow.bind("peer-abc-routing-key");
-furrow.plant({ tag: "consumer-1" }, (message) => {
-  console.log(message.body);
+const seeder = peer.seeder("analytics");
+
+const furrow = seeder.furrow("analytics-worker");
+
+const subscription = furrow.plant((message) => {
+  console.log("Received message:", message.body);
 });
 ```
 
----
-
-## API reference
-
-### TorrentPeer
-
-The top-level class. Extend or instantiate directly.
+To stop consuming messages:
 
 ```typescript
-const peer = new TorrentPeer(options?);
+subscription.unplant();
 ```
 
-**Options**
+### Topic-based routing
 
-| Option                  | Type     | Default       | Description                                             |
-| ----------------------- | -------- | ------------- | ------------------------------------------------------- |
-| `ws_url`                | `string` | auto-detected | WebSocket signalling server URL (`ws://` or `wss://`)   |
-| `min_peer_cluster_size` | `number` | `4`           | Minimum peers before triggering partition heal          |
-| `max_peer_cluster_size` | `number` | `8`           | Maximum simultaneous peer connections                   |
-| `status_frequency`      | `number` | `60000`       | How often (ms) to sample and broadcast connection stats |
-| `partion_heal_interval` | `number` | `60000`       | How often (ms) to attempt partition recovery            |
-| `lru_size`              | `number` | `1024`        | Capacity of the message deduplication LRU cache         |
-
-**Methods**
+TorrentMQ supports AMQP-inspired topic routing.
 
 ```typescript
-// Create a seeder hosted by this peer
-peer.seeder(name?: string, options?: TorrentSeederParams): Promise<TorrentSeeder>
-peer.seeder(options?: TorrentSeederParams, name?: string): Promise<TorrentSeeder>
+const seeder = peer.seeder("notifications", {
+  type: "topic",
+});
 
-// Low-level publish (called internally by TorrentSeeder/TorrentFurrow)
-peer.publish(msg): void
-peer.submit(msg): void
+const furrow = seeder.furrow("email-worker");
 
-// DHT lookup — find which peer hosts seeder/furrow by name
-peer.find(seeder, furrow?): void
+furrow.bind("user.*.created");
 
-// Bind / unbind a furrow routing entry in the broker
-peer.register_remote_binding(seeder, furrow): void
-peer.unregister_remote_binding(seeder, furrow): void
+furrow.plant((message) => {
+  console.log("Routing key:", message.properties.routing_key);
+  console.log("Message:", message.body);
+});
 
-// Trigger a swarm key refresh broadcast
-peer.swarm_key_refresh(seeder, furrow?): void
-
-// Send a heartbeat lease pulse
-peer.send_pulse(lease_term, seeder, furrow?): void
-
-// DHT node methods (inherited)
-peer.store(data): void
-peer.retrieve(key): TorrentControlMessage | null
-peer.sync(to_peer_id): void
-peer.get_network_graph(): Map<string, string[]>
-peer.close_peer_connection(peer_id): void
+await seeder.send(
+  {
+    userId: "usr_99",
+    status: "pending",
+  },
+  {
+    routing_key: "user.eu.created",
+  },
+);
 ```
 
-**Events**
+The supported topic wildcards are:
 
-```typescript
-peer.on("signaller_connected", () => { ... });
-peer.on("peer_connected",      ({ peer_id, dc }) => { ... });
-peer.on("peer_disconnected",   ({ peer_id }) => { ... });
-peer.on("message_receive",     (msg: TorrentControlMessage) => { ... });
-peer.on("publish",             (msg) => { ... });
-peer.on("found",               ({ seeder, furrow, peer_id }) => { ... });
-peer.on("not_found",           ({ seeder }) => { ... });
-peer.on("message_malformed",   (msg) => { ... });
-peer.on("bind",                ({ seeder, furrow }) => { ... });
-peer.on("unbind",              ({ seeder, furrow }) => { ... });
-peer.on("ack",                 ({ message_id, peer_id }) => { ... });
-peer.on("status_update",       (msg) => { ... });
-```
+- `*` matches exactly one segment.
+- `#` matches zero or more segments.
 
 ---
 
-### TorrentSeeder
+## Message Acknowledgements
 
-Created via `peer.seeder(...)`. Do not call the constructor directly.
+TorrentMQ supports message acknowledgements (ACKs), allowing consumers to explicitly confirm successful message processing.
 
-**Properties**
+When a message is acknowledged using msg.ack(), the consumer signals that it has successfully received and processed the message. Publishers can also register an on_ack callback to be notified when an acknowledgement is received.
 
-| Property     | Type                  | Description                                 |
-| ------------ | --------------------- | ------------------------------------------- |
-| `name`       | `string`              | Human-readable name                         |
-| `identifier` | `string`              | SHA-256 fingerprint of the ECDSA public key |
-| `pub_key`    | `JsonWebKey`          | ECDSA public key (JWK format)               |
-| `swarm_key`  | `ArrayBuffer`         | AES-GCM shared key                          |
-| `furrows`    | `TorrentFurrow[]`     | Owned furrows                               |
-| `options`    | `TorrentSeederParams` | Creation options                            |
+### Publishing with acknowledgement callbacks
 
-**Methods**
+Pass an on_ack callback when publishing a message:
 
 ```typescript
-// Send a message on this seeder
-seeder.send(body?: TorrentMessageBody, params?: TorrentMessageParams): void
-seeder.send(params?: TorrentMessageParams, body?: TorrentMessageBody): void
-
-// Create a furrow belonging to this seeder
-seeder.furrow(name?: string, options?: TorrentFurrowParams): Promise<TorrentFurrow>
-
-seeder.get_swarm_key(): ArrayBuffer
-seeder.get_mode(): "master" | "shadow"
+seeder.send(
+  { text, user: usr_name },
+  {
+    on_ack: () => console.log("Message acknowledged"),
+  },
+);
 ```
 
-**Events**
+The callback is invoked when the corresponding message acknowledgement is received.
+
+### Acknowledging consumed messages
+
+By default, no_ack is set to true, meaning messages are not automatically acknowledged. Consumers must explicitly call msg.ack() after processing a message.
 
 ```typescript
-seeder.on("seeder_promoted", ({ seeder }) => { ... }); // this seeder became master
-seeder.on("seeder_demoted",  ({ id, name }) => { ... }); // stepped down to shadow
-seeder.on("furrow_promoted", ({ seeder, furrow }) => { ... });
-seeder.on("furrow_demoted",  ({ seeder, furrow }) => { ... });
-seeder.on("created_furrow",  ({ seeder, furrow }) => { ... });
+furrow.plant({ no_ack: true }, (msg) => {
+  console.log("Received message:", msg.body);
+
+  msg.ack();
+});
 ```
 
-**TorrentSeederParams**
+### Configuring acknowledgement behaviour
+
+The no_ack option controls whether messages are acknowledged automatically after the consumer callback executes.
+
+- `no_ack: true` - Manual acknowledgement. The consumer must explicitly call msg.ack().
+- `no_ack: false` - Automatic acknowledgement. TorrentMQ calls msg.ack() immediately after the callback returns.
+
+For example, with manual acknowledgement:
 
 ```typescript
-type TorrentSeederParams = {
-  type?: "direct" | "topic" | "fanout"; // routing hint (informational)
-  passive?: boolean;
-  durable?: boolean;
-  auto_delete?: boolean;
-  internal?: boolean;
-  key_refresh?: number; // swarm key rotation interval in ms (default: 600000)
-  args?: Record<string, any>;
-};
+furrow.plant((msg) => {
+  console.log("Received message:", msg.body);
+
+  if (typeof msg.body === "string") msg.ack();
+});
 ```
+
+Or with automatic acknowledgement:
+
+```typescript
+furrow.plant({ no_ack: false }, (msg) => {
+  console.log("Received message:", msg.body);
+});
+```
+
+### Acknowledgement semantics
+
+Acknowledgements are based on individual peer delivery, not global delivery confirmation.
+
+When a message is routed to multiple peers, the publisher considers the message acknowledged as soon as it receives an ACK from a single peer that is intended to receive that message.
+
+TorrentMQ does not wait for acknowledgements from every intended recipient. This is an architectural limitation of its decentralised design because no single peer has a complete overview of the entire network or global knowledge of all message recipients and their delivery states.
+
+Consequently, an acknowledgement confirms that at least one intended peer has acknowledged the message, not that every intended recipient has received or processed it.
+
+> [!note]
+> Message acknowledgements provide a mechanism for coordinating delivery and processing, but do not independently guarantee exactly-once delivery, global delivery confirmation or durable message persistence.
 
 ---
 
-### TorrentFurrow
+## Distributed architecture
 
-Created via `seeder.furrow(...)`. Do not call the constructor directly.
+### Leader election
 
-**Properties**
+Seeders and furrows maintain distributed leadership states.
 
-| Property     | Type                 | Description                                  |
-| ------------ | -------------------- | -------------------------------------------- |
-| `name`       | `string`             | Human-readable name                          |
-| `identifier` | `string`             | SHA-256 fingerprint of the ECDSA public key  |
-| `pub_key`    | `JsonWebKey`         | ECDSA public key (JWK format)                |
-| `is_planted` | `boolean \| "unset"` | Whether a consumer callback is active        |
-| `is_bound`   | `boolean`            | Whether the furrow is registered for routing |
+- `ROOT` represents the active leader.
+- `SHADOW` represents a standby peer.
+- `WAITING` represents a peer waiting for leadership.
 
-**Methods**
+Peers monitor leader heartbeats and use term-based election logic to coordinate leadership changes.
 
-```typescript
-// Send a message scoped to this furrow
-furrow.send(body?: TorrentMessageBody, params?: TorrentMessageParams): void
+The implementation also includes deterministic reconciliation when multiple peers claim leadership in the same term.
 
-// Subscribe — callback is called for every verified, decrypted message
-furrow.plant(callback?: TorrentCallBack, params?: TorrentConsumeParams): void
-furrow.plant(params?: TorrentConsumeParams, callback?: TorrentCallBack): void
+While a peer is in the `WAITING` state, outgoing messages are temporarily held in an unsent queue rather than immediately discarded. Once leadership has been established and the peer has verified the current root, queued messages can be processed and forwarded, helping minimise message loss during leadership transitions.
 
-// Unsubscribe
-furrow.unplant(): void
+### Network-aware message forwarding
 
-// Register / deregister with the distributed broker
-furrow.bind(routing_key?: string): void
-furrow.unbind(routing_key?: string): void
+TorrentMQ implements Weighted K-Best Forwarding (W-KBF) to select candidate peers when propagating messages.
 
-furrow.get_swarm_key(): ArrayBuffer
-furrow.get_mode(): "master" | "shadow"
-```
+Peer connection quality is evaluated using metrics including:
 
-**Events**
+- Round-trip time (RTT).
+- Packet loss ratio.
+- Network jitter.
+- Available outgoing bitrate.
 
-```typescript
-furrow.on("furrow_promoted", ({ furrow }) => { ... });
-furrow.on("furrow_demoted",  ({ id, name }) => { ... });
-```
-
-**TorrentFurrowParams**
-
-```typescript
-type TorrentFurrowParams = {
-  exclusive?: boolean;
-  auto_bind?: boolean;
-  auto_plant?: boolean;
-  passive?: boolean;
-  durable?: boolean;
-  auto_delete?: boolean;
-  key_refresh?: number; // ms, default: 600000
-};
-```
-
----
-
-### TorrentMessage
-
-Represents a single message, both before and after encryption. You receive instances of this class in plant callbacks.
-
-```typescript
-class TorrentMessage {
-  body: TorrentMessageBody; // null | string | number | boolean | object | Uint8Array
-  properties: TorrentMessageProperties;
-  on_ack?: TorrentAckCallBack;
-}
-
-type TorrentMessageProperties = {
-  message_id?: string;
-  routing_key?: string;
-  re_delivered?: boolean;
-  body_size?: number;
-  headers?: {
-    hop_count?: number;
-    retry_count?: number;
-    content_type?: string;
-  };
-};
-```
-
-**TorrentMessageParams** (pass when sending)
-
-```typescript
-type TorrentMessageParams = {
-  routing_key?: string;
-  on_ack?: (data: any) => void;
-};
-```
-
----
-
-### TorrentSignaller
-
-Manages the WebSocket connection to the signalling server. Used internally by `TorrentDHTNode`; you do not normally need to use this class directly.
-
-```typescript
-const sig = new TorrentSignaller();
-sig.connect(server_url?: string);  // auto-detects ws:// vs wss://
-sig.send(msg: TorrentSignalMessage): void;
-sig.close(): void;
-sig.get_identifier(): string;
-
-sig.on("open",    (msg: TorrentSignalEventMessage) => { ... });
-sig.on("close",   (msg: TorrentSignalEventMessage) => { ... });
-sig.on("message", (msg: TorrentSignalMessage) => { ... });
-sig.on("error",   (err: TorrentError) => { ... });
-```
-
-The signaller validates that `wss://` is used when the page is served over HTTPS.
-
----
-
-### TorrentSignallingServer
-
-A minimal WebSocket relay for Node.js. It broadcasts every incoming message to all other connected clients. It has no persistence or authentication — all security happens at the peer layer.
-
-```typescript
-import { TorrentSignallingServer } from "torrentmq";
-
-const server = new TorrentSignallingServer();
-// or with options:
-server.create_server({ port: 6767, debug: true });
-```
-
-The default port is **6767**. Only `/ws` is served as a WebSocket endpoint.
+This is intended to make message propagation more network-aware than indiscriminate broadcasting.
 
 ---
 
 ## Security model
 
-Every message in the system is authenticated and encrypted at two layers.
+TorrentMQ uses browser Web Crypto APIs for its cryptographic operations.
 
-### Identity layer (ECDSA P-256)
+The documented security mechanisms include:
 
-Each peer, seeder, and furrow generates an ECDSA P-256 key pair on creation. The SHA-256 hash of the raw public key becomes the `identifier`. Signed fields cover the entire control message body excluding the signature itself, making replay or tampering detectable.
+- ECDSA P-256 identities.
+- AES-GCM 256-bit payload encryption.
+- Ephemeral ECDH key exchange.
+- HKDF key derivation.
+- HMAC-SHA256 message integrity mechanisms.
 
-- **PUBLISH** messages are signed by the seeder or furrow identity.
-- **SUBMIT** messages (sent by shadows) are forwarded to the master peer, which re-signs them before broadcasting.
-- All other control messages (`FIND`, `FOUND`, `PULSE`, etc.) are signed by the sending peer's own identity.
+These mechanisms are intended to provide peer identity, message authenticity and encrypted payload exchange.
 
-### Encryption layer (AES-GCM 256)
-
-Message bodies are encrypted with the seeder or furrow's swarm key before being put on the wire. An HMAC-SHA-256 MAC is computed over the ciphertext to provide additional integrity verification.
-
-### Swarm key exchange (ECDH P-256 + HKDF)
-
-When a peer discovers a remote seeder or furrow (via `FOUND`), it initiates an ephemeral key exchange:
-
-1. The discovering peer generates an ephemeral ECDH P-256 key pair and sends `EPH_KEY_OFFER` to the hosting peer.
-2. The hosting peer generates its own ephemeral pair, signs the remote's public key with its identity key, encrypts the swarm key with an ECDH-derived AES-GCM key (using HKDF-SHA-256 with label `torrent-session`), and replies with `EPH_KEY_EXCHANGE`.
-3. The discovering peer verifies the signature, derives the same AES key, and decrypts the swarm key.
-
-The ephemeral keys are discarded immediately after the exchange. Swarm keys are rotated by the master on a configurable interval (default every 10 minutes).
+**Note:** TorrentMQ is experimental and has not been presented as an independently audited security implementation. Applications with sensitive data should independently assess its security properties before deployment.
 
 ---
 
-## Leader election
+## Project status
 
-Seeders and furrows use a lease-based master/shadow model with randomised failover.
+TorrentMQ is an experimental exploration of decentralised messaging over WebRTC.
 
-- The **master** broadcasts a `PULSE` every second containing a `lease_term` (current time + 3 seconds).
-- **Shadow** instances reset a watchdog timer every time they receive a valid pulse from the current master. The watchdog window is `3000 + random(0, 1000)` ms, so shadows don't all promote simultaneously.
-- If the watchdog fires (master silent), the shadow promotes itself to master, re-publishes a pulse, and restarts the key refresh interval.
-- If two masters conflict (tie detected via `identifier.localeCompare`), the lexicographically smaller identifier wins and the loser demotes itself.
+The project investigates whether concepts traditionally associated with centralised message brokers can be implemented over a distributed peer-to-peer network.
 
----
+It is not currently intended as a drop-in replacement for production messaging infrastructure such as RabbitMQ, Redis or Kafka.
 
-## Message routing
+There are still important areas to investigate, including:
 
-### Publish vs Submit
+- Message delivery guarantees.
+- Peer disconnection and recovery.
+- Offline message handling.
+- Network partition reconciliation.
+- Scalability under larger peer populations.
+- Automated testing and reliability.
 
-**Publish** — the sending peer is the master and signs the message itself. The signed payload is broadcast to all connected peers over data channels using weighted k-best forwarding.
+Contributions, architectural feedback and experimentation are welcome.
 
-**Submit** — the sending peer is a shadow. It sends the message to the network; the peer hosting the master seeder or furrow intercepts it, re-signs it, and re-broadcasts as a `PUBLISH`.
+## Contributing
 
-### Weighted k-best forwarding (W-KBF)
+If you're interested in peer-to-peer networking, WebRTC or distributed systems, contributions and technical discussions are welcome.
 
-For `PUBLISH` messages, rather than flooding the entire cluster, the peer selects `k = ceil(sqrt(connected_peers))` candidates ranked by an exponential moving average (EMA) of connection cost:
-
-```
-cost = rtt_ms + plr × 5000 + jitter_ms + 1 / (available_bitrate + 1)
-```
-
-Peers without measured stats are included as random wildcards so new connections still receive traffic.
-
-All other control messages (`FIND`, `FOUND`, `PULSE`, etc.) are naively forwarded to all connected peers.
-
-### Broker bindings and routing keys
-
-When `furrow.bind(routing_key?)` is called, the furrow registers itself in the peer's local broker bindings map and broadcasts a `BROKER_MANIFEST` to all connected peers. Remote peers store this manifest so they can make local routing decisions without a round-trip.
-
-On delivery, a `PUBLISH` message is accepted if its `routing_key` matches the bound routing key of a local furrow, or if either is empty.
-
-### Deduplication
-
-Every control message carries a `control_id`. Each peer keeps a fixed-size LRU cache (default 1024 entries) of seen `control_id` values. Duplicate messages are silently dropped. On new peer connection, the full LRU cache is synced to the new peer to prevent re-delivery of already-seen messages.
-
----
-
-## Network layer
-
-`TorrentDHTNode` (parent of `TorrentPeer`) manages the WebRTC mesh:
-
-- **HELO** — broadcast on connection; triggers connection attempts from peers that aren't at capacity.
-- **HIHI** — unicast response to HELO; used when the receiver hasn't heard of the sender yet.
-- **YOYO** — sent on a timer when the peer cluster is below `min_peer_cluster_size`; triggers partition recovery.
-- **OFFER / ANSWER / ICE** — standard WebRTC signalling, routed via the WebSocket server or relayed over existing data channels.
-- **STATUS** — periodic broadcast of RTT, PLR, and connected-peer list used to build a topology graph on each node.
-
-Peers use a deterministic lexicographic tie-break (`identifier.localeCompare`) to decide who initiates a connection when both sides discover each other simultaneously, preventing duplicate connections.
-
-The worst-quality peer (highest EMA distance) is evicted when the cluster would exceed `max_peer_cluster_size`.
-
----
-
-## Utility classes
-
-### TorrentUtils
-
-Static helpers used throughout the library.
-
-```typescript
-TorrentUtils.random_string(minLength?, maxLength?): string
-TorrentUtils.to_base64_url(buffer: ArrayBuffer): string
-TorrentUtils.from_base64_url(base64url: string): ArrayBuffer
-TorrentUtils.to_array_buffer(value: unknown): ArrayBuffer   // full type-preserving serialisation
-TorrentUtils.from_array_buffer<T>(buffer: ArrayBuffer): T   // deserialise
-TorrentUtils.compute_body_size(body: TorrentMessageBody): number
-TorrentUtils.encrypt(data, key): Promise<ArrayBuffer>       // AES-GCM, IV prepended
-TorrentUtils.decrypt(data, key): Promise<ArrayBuffer | null>
-TorrentUtils.generate_mac(data, key): Promise<string>       // HMAC-SHA-256
-TorrentUtils.verify_mac(data, key, mac): Promise<boolean>
-TorrentUtils.get_peer_quality(metrics): TorrentPeerQuality  // EXCELLENT | GOOD | FAIR | POOR | BAD | DEAD
-TorrentUtils.generate_salt(length?): ArrayBuffer
-TorrentUtils._generate_swarm_key(): Promise<ArrayBuffer>    // AES-GCM 256 key
-TorrentUtils.security_and_host(): { host, is_secure }
-TorrentUtils.is_signal_message(obj): boolean
-TorrentUtils.is_message_params(arg): boolean
-TorrentUtils.is_security_object(arg): boolean
-```
-
-`to_array_buffer` / `from_array_buffer` handle the full JavaScript type graph: primitives, `Date`, `RegExp`, `Map`, `Set`, `ArrayBuffer`, typed arrays, circular references, `NaN`, `Infinity`, and `BigInt`.
-
-### TorrentIdentity
-
-Wraps ECDSA P-256 key pairs.
-
-```typescript
-const id = await TorrentIdentity.create();
-const id = await TorrentIdentity.from_jwk(public_jwk, private_jwk);
-
-await id.get_identifier(): Promise<string>        // base64url SHA-256 of raw public key
-await id.sign(data: ArrayBuffer): Promise<ArrayBuffer>
-await TorrentIdentity.verify(data, signature, public_key): Promise<boolean>
-await id.export_public_jwk(): Promise<JsonWebKey>
-await id.export_private_jwk(): Promise<JsonWebKey>
-await TorrentIdentity.jwk_to_crypto(jwk): Promise<CryptoKey>
-```
-
-### TorrentEphemeral
-
-Wraps ECDH P-256 key pairs for one-off key exchanges.
-
-```typescript
-const eph = await TorrentEphemeral.create();
-await eph.export_public(): Promise<ArrayBuffer>
-await eph.create_aes_key(remote_pub_key, salt): Promise<CryptoKey>
-// Returns a non-extractable AES-GCM-256 key derived via ECDH + HKDF-SHA-256
-```
-
-### TorrentLRUCache
-
-A doubly-linked list LRU cache used for both signal and control message deduplication.
-
-```typescript
-const cache = new TorrentLRUCache<K, V>(capacity?: number); // default 512
-cache.get(key): V | undefined
-cache.set(key, value): void
-cache.has(key): boolean
-cache.get_map(): Map<K, TorrentLRUNode<K, V>>
-```
-
-### TorrentEmitter
-
-A typed event emitter used as a base class throughout the library.
-
-```typescript
-emitter.on(event: string, listener: (data) => void): void
-emitter.on(handlers: Partial<Record<EventName, (data) => void>>): void
-// emit is protected — only subclasses can fire events
-```
-
-### TorrentError
-
-```typescript
-throw new TorrentError("something went wrong");
-// .name === "TorrentError"
-```
-
----
-
-## Type reference
-
-Key types exported from `torrent-types.ts`:
-
-| Type                       | Description                                                            |
-| -------------------------- | ---------------------------------------------------------------------- |
-| `TorrentSeederFurrowMode`  | `"master" \| "shadow"`                                                 |
-| `TorrentMessageBody`       | `Uint8Array \| string \| number \| boolean \| object \| null`          |
-| `TorrentMessageProperties` | Message metadata (routing key, headers, ID, etc.)                      |
-| `TorrentCallBack`          | `(message: TorrentMessage) => void`                                    |
-| `TorrentAckCallBack`       | `(data: any) => void`                                                  |
-| `TorrentHostedObj`         | Seeder/furrow descriptor (id, name, pub_key or cert, mode, properties) |
-| `TorrentPeerQuality`       | `"EXCELLENT" \| "GOOD" \| "FAIR" \| "POOR" \| "BAD" \| "DEAD"`         |
-| `TorrentPeerEntry`         | `{ pc, dc?, bb?, ice_queue?, making_offer?, stats? }`                  |
-| `TorrentSignalMessage`     | Union of all WebRTC signalling messages                                |
-| `TorrentControlMessage`    | Union of all data-channel control messages                             |
-| `TorrentCertificate`       | Optional PKI cert for delegated authority                              |
-
----
-
-## Configuration
-
-### Constants (`torrent-consts.ts`)
-
-| Constant                 | Value  | Description                       |
-| ------------------------ | ------ | --------------------------------- |
-| `TORRENT_PORT`           | `6767` | Default WebSocket signalling port |
-| `TORRENT_LEASE_DURATION` | `3000` | Master heartbeat lease in ms      |
-
-### Peer cluster sizing
-
-The cluster floor (`min_peer_cluster_size`, default 4) and ceiling (`max_peer_cluster_size`, default 8) control how aggressively the node seeks new connections and when it evicts poor-quality peers.
-
-### Key refresh
-
-The swarm key rotation period can be set per-seeder and per-furrow via the `key_refresh` option (in ms). The default is 10 minutes. Set to a lower value for higher security at the cost of more key-exchange traffic.
-
----
-
-## Running a signalling server
-
-The included `TorrentSignallingServer` is a minimal Node.js relay. For production you should add TLS termination in front of it (nginx, Caddy, etc.) so browsers can connect via `wss://`.
-
-```typescript
-import { TorrentSignallingServer } from "torrentmq";
-
-const srv = new TorrentSignallingServer();
-srv.create_server({ port: 8443, debug: false });
-```
-
-The server only relays `HELO`, `HIHI`, `YOYO`, `OFFER`, `ANSWER`, `ICE`, and `STATUS` messages. Once peers have data channels open, they relay signalling messages to each other directly, reducing load on the server.
-
-The server has no authentication, no persistence, and no message storage. It is intentionally dumb — all trust is established peer-to-peer.
+Feel free to open an issue to discuss ideas, report bugs or propose improvements.

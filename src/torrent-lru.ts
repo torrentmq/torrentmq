@@ -1,3 +1,5 @@
+import { TorrentEmitter } from "./torrent-emitter";
+
 class TorrentLRUNode<K, V> {
   key: K;
   value: V;
@@ -17,7 +19,7 @@ class TorrentLRUNode<K, V> {
   }
 }
 
-export class TorrentLRUCache<K, V> {
+export class TorrentLRUCache<K, V> extends TorrentEmitter<"set"> {
   private capacity = 512;
   private map: Map<K, TorrentLRUNode<K, V>> = new Map();
   private head: TorrentLRUNode<K, V> | null = null;
@@ -25,7 +27,58 @@ export class TorrentLRUCache<K, V> {
   private size = 0;
 
   constructor(capacity?: number) {
+    super();
     if (capacity) this.capacity = capacity;
+  }
+
+  get(key: K): V | undefined {
+    const node = this.map.get(key);
+    if (!node) return undefined;
+
+    // move node to head
+    this.remove(node);
+    this.insert_at_head(node);
+
+    return node.value;
+  }
+
+  has(key: K): boolean {
+    return this.map.has(key);
+  }
+
+  set(key: K, value: V) {
+    let node = this.map.get(key);
+
+    if (node) {
+      node.value = value;
+      this.remove(node);
+      this.insert_at_head(node);
+      this.emit<V>("set", node.value);
+      return;
+    }
+
+    // create new node
+    node = new TorrentLRUNode(key, value);
+    this.map.set(key, node);
+    this.insert_at_head(node);
+    this.emit<V>("set", node.value);
+
+    // evict LRU
+    if (this.map.size > this.capacity && this.tail) {
+      const lru = this.tail;
+      this.remove(lru);
+      this.map.delete(lru.key);
+    }
+  }
+
+  delete(key: K): V | undefined {
+    const node = this.map.get(key);
+    if (!node) return undefined;
+
+    this.remove(node);
+    this.map.delete(key);
+
+    return node.value;
   }
 
   private remove(node: TorrentLRUNode<K, V>) {
@@ -51,47 +104,5 @@ export class TorrentLRUCache<K, V> {
     if (!this.tail) this.tail = node;
 
     this.size++;
-  }
-
-  get(key: K): V | undefined {
-    const node = this.map.get(key);
-    if (!node) return undefined;
-
-    // move node to head
-    this.remove(node);
-    this.insert_at_head(node);
-
-    return node.value;
-  }
-
-  has(key: K): boolean {
-    return this.map.has(key);
-  }
-
-  set(key: K, value: V) {
-    let node = this.map.get(key);
-
-    if (node) {
-      node.value = value;
-      this.remove(node);
-      this.insert_at_head(node);
-      return;
-    }
-
-    // create new node
-    node = new TorrentLRUNode(key, value);
-    this.map.set(key, node);
-    this.insert_at_head(node);
-
-    // evict LRU
-    if (this.map.size > this.capacity && this.tail) {
-      const lru = this.tail;
-      this.remove(lru);
-      this.map.delete(lru.key);
-    }
-  }
-
-  get_map() {
-    return this.map;
   }
 }

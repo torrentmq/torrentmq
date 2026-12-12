@@ -1,20 +1,12 @@
-import { TorrentError } from "./torrent-error";
-import {
+import type {
   Node,
-  TorrentSeederFurrowSecurityObject,
-  TorrentDeserializableBindingObjOf,
-  TorrentDeserializableHostedObjOf,
-  TorrentHostedBrand,
-  TorrentHostedObj,
   TorrentMessageBody,
   TorrentMessageParams,
   TorrentPeerQuality,
-  TorrentSerializableBindingKeyOf,
-  TorrentSerializableHostedKeyOf,
-  TorrentSerializableOrDeserializableBindingKey,
-  TorrentSerializableOrDeserializableBindingObj,
-  TorrentSignalMessage,
+  TorrentControlMessage,
+  TorrentPeerEntry,
 } from "./torrent-types";
+import { TorrentError } from "./torrent-error";
 
 export class TorrentUtils {
   private static encoder = new TextEncoder();
@@ -22,12 +14,18 @@ export class TorrentUtils {
 
   constructor() {}
 
-  static random_string(minLength = 8, maxLength = 16) {
+  static random_string({
+    min_length = 8,
+    max_length = 16,
+  }: {
+    min_length?: number;
+    max_length?: number;
+  } = {}) {
     const charset =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()_-+=<>?";
 
     const length =
-      Math.floor(Math.random() * (maxLength - minLength + 1)) + minLength;
+      Math.floor(Math.random() * (max_length - min_length + 1)) + min_length;
 
     const array = new Uint8Array(length);
     window.crypto.getRandomValues(array);
@@ -37,65 +35,49 @@ export class TorrentUtils {
       .join("");
   }
 
-  static is_signal_message(obj: any): obj is TorrentSignalMessage {
+  static is_message_params(obj: unknown): obj is TorrentMessageParams {
     return (
-      obj &&
-      typeof obj.signal_id === "string" &&
+      obj !== null &&
+      typeof obj === "object" &&
+      ("routing_key" in obj || "ttl" in obj || "on_ack" in obj) &&
+      (!("routing_key" in obj) || typeof obj.routing_key === "string") &&
+      (!("ttl" in obj) || typeof obj.ttl === "number") &&
+      (!("on_ack" in obj) || typeof obj.on_ack === "function")
+    );
+  }
+
+  static is_control_message(obj: unknown): obj is TorrentControlMessage {
+    return (
+      obj !== null &&
+      typeof obj === "object" &&
+      "control_id" in obj &&
+      typeof obj.control_id === "string" &&
+      "from" in obj &&
       typeof obj.from === "string" &&
+      "type" in obj &&
       typeof obj.type === "string"
     );
   }
 
-  static is_message_params(arg: unknown): arg is TorrentMessageParams {
-    return (
-      arg !== null &&
-      typeof arg === "object" &&
-      ("routing_key" in arg || "on_ack" in arg)
-    );
-  }
-
-  static is_security_object(
-    arg: unknown,
-  ): arg is TorrentSeederFurrowSecurityObject {
-    return (
-      arg !== null &&
-      typeof arg === "object" &&
-      ("identity" in arg ||
-        "identifier" in arg ||
-        "pub_key" in arg ||
-        "swarm_key" in arg)
-    );
-  }
-
-  static security_and_host() {
-    const is_secure = window.location.protocol === "https:";
-    const host = window.location.hostname;
-
-    return { host, is_secure };
-  }
-
-  static to_base64_url(buffer: ArrayBuffer): string {
+  static buffer_to_base64(buffer: ArrayBuffer): string {
     const binary = new Uint8Array(buffer).reduce(
       (data, byte) => data + String.fromCharCode(byte),
       "",
     );
-
     return btoa(binary)
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
   }
 
-  static from_base64_url(base64url: string): ArrayBuffer {
-    // Restore padding and replace URL-safe charaters
-    const base64 = base64url
-      .replace(/-/g, "+")
-      .replace(/_/g, "/")
-      .padEnd(base64url.length + ((4 - (base64url.length % 4)) % 4), "=");
+  static base64_to_buffer(base64: string): ArrayBuffer {
+    const binary_string = atob(
+      base64
+        .replace(/-/g, "+")
+        .replace(/_/g, "/")
+        .padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "="),
+    );
 
-    const binary_string = atob(base64);
-
-    // Convert binary string to Uint8Array
     const bytes = new Uint8Array(binary_string.length);
     for (let i = 0; i < binary_string.length; i++) {
       bytes[i] = binary_string.charCodeAt(i);
@@ -150,11 +132,21 @@ export class TorrentUtils {
           const sorted_values = Array.from(val).sort().map(encode);
           return { t: "set", v: sorted_values, id: ref_id };
         }
+        if (val instanceof DataView)
+          return {
+            t: "dataview",
+            v: Array.from(
+              new Uint8Array(val.buffer, val.byteOffset, val.byteLength),
+            ),
+            id: ref_id,
+          };
         if (ArrayBuffer.isView(val))
           return {
             t: "typed",
             c: val.constructor.name,
-            v: Array.from(val as unknown as ArrayLike<number>),
+            v: Array.from(val as unknown as ArrayLike<number | bigint>, (x) =>
+              typeof x === "bigint" ? x.toString() : x,
+            ),
             id: ref_id,
           };
         if (val instanceof ArrayBuffer)
@@ -231,7 +223,46 @@ export class TorrentUtils {
           return s;
         }
         case "typed": {
-          const arr = new (globalThis as Record<string, any>)[node.c](node.v);
+          let arr: ArrayBufferView;
+
+          switch (node.c) {
+            case "Int8Array":
+              arr = new Int8Array(node.v as number[]);
+              break;
+            case "Uint8Array":
+              arr = new Uint8Array(node.v as number[]);
+              break;
+            case "Uint8ClampedArray":
+              arr = new Uint8ClampedArray(node.v as number[]);
+              break;
+            case "Int16Array":
+              arr = new Int16Array(node.v as number[]);
+              break;
+            case "Uint16Array":
+              arr = new Uint16Array(node.v as number[]);
+              break;
+            case "Int32Array":
+              arr = new Int32Array(node.v as number[]);
+              break;
+            case "Uint32Array":
+              arr = new Uint32Array(node.v as number[]);
+              break;
+            case "Float32Array":
+              arr = new Float32Array(node.v as number[]);
+              break;
+            case "Float64Array":
+              arr = new Float64Array(node.v as number[]);
+              break;
+            case "BigInt64Array":
+              arr = new BigInt64Array(node.v.map(BigInt));
+              break;
+            case "BigUint64Array":
+              arr = new BigUint64Array(node.v.map(BigInt));
+              break;
+            default:
+              throw new TorrentError("Unsupported typed array: " + node.c);
+          }
+
           refs.set(node.id, arr);
           return arr;
         }
@@ -247,10 +278,32 @@ export class TorrentUtils {
           return a;
         }
         case "obj": {
-          const o: Record<string, unknown> = {};
+          const o = Object.create(null) as Record<string, unknown>;
+
           refs.set(node.id, o);
-          for (const k in node.v) o[k] = decode(node.v[k]);
+
+          for (const k of Object.keys(node.v)) {
+            if (node.v[k] === undefined)
+              throw new TorrentError(
+                "Invalid object node: missing value for " + k,
+              );
+
+            Object.defineProperty(o, k, {
+              value: decode(node.v[k]),
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            });
+          }
+
           return o;
+        }
+        case "dataview": {
+          const buffer = new Uint8Array(node.v).buffer;
+          const view = new DataView(buffer);
+
+          refs.set(node.id, view);
+          return view;
         }
       }
     }
@@ -260,28 +313,108 @@ export class TorrentUtils {
 
   static compute_body_size(body: TorrentMessageBody): number {
     if (body === null) return 0;
-
-    if (body instanceof Uint8Array) {
-      return body.byteLength;
-    }
-
+    if (body instanceof Uint8Array) return body.byteLength;
     switch (typeof body) {
       case "string":
         return this.encoder.encode(body).byteLength;
-
       case "number":
       case "boolean":
-        return this.encoder.encode(String(body)).byteLength;
-
       case "object":
         return this.encoder.encode(JSON.stringify(body)).byteLength;
-
       default:
         return 0;
     }
   }
 
-  static get_peer_quality(metrics: {
+  static security_and_host(): { host: string; secure: boolean } {
+    const host = window.location;
+    return { host: host.hostname, secure: host.protocol === "https:" };
+  }
+
+  static async generate_swarm_key(): Promise<ArrayBuffer> {
+    const key = await crypto.subtle.generateKey(
+      {
+        name: "AES-GCM",
+        length: 256,
+      },
+      true, // extractable
+      ["encrypt", "decrypt"],
+    );
+
+    const raw = await crypto.subtle.exportKey("raw", key);
+    return raw;
+  }
+
+  // Heuristics
+
+  static async _get_connection_cost(pc: RTCPeerConnection) {
+    const stats = await pc.getStats();
+
+    let rtt = 0;
+    let aob = 0;
+    let jitter = 0;
+
+    let outbound_sent = 0;
+    let outbound_lost = 0;
+
+    let inbound_received = 0;
+    let inbound_lost = 0;
+
+    stats.forEach((report) => {
+      if (report.type === "candidate-pair" && report.state === "succeeded") {
+        rtt = report.currentRoundTripTime ?? rtt;
+        aob = report.availableOutgoingBitrate ?? aob;
+      }
+
+      if (report.type === "outbound-rtp") {
+        outbound_sent += report.packetsSent ?? 0;
+        outbound_lost += report.packetsLost ?? 0;
+        jitter = report.jitter ?? jitter;
+      }
+
+      if (report.type === "inbound-rtp") {
+        inbound_received += report.packetsReceived ?? 0;
+        inbound_lost += report.packetsLost ?? 0;
+        jitter = report.jitter ?? jitter;
+      }
+    });
+
+    const outbound_plr =
+      outbound_sent + outbound_lost > 0
+        ? outbound_lost / (outbound_sent + outbound_lost)
+        : 0;
+
+    const inbound_plr =
+      inbound_received + inbound_lost > 0
+        ? inbound_lost / (inbound_received + inbound_lost)
+        : 0;
+
+    const plr = Math.max(outbound_plr, inbound_plr);
+    const cost = rtt * 1000 + plr * 5000 + jitter * 1000 + 1 / (aob + 1);
+    const quality = this._get_peer_quality({
+      plr,
+      rtt,
+      jitter,
+    });
+
+    return {
+      cost,
+      rtt,
+      plr,
+      jitter,
+      aob,
+      quality,
+    };
+  }
+
+  // use Exponential Moving Average (EMA) as distance
+  static _ema_distance(prev_distance: number, cost: number, alpha = 0.1) {
+    // honestly no clue what this is
+    // but it is here and and that is what matters
+    return alpha * cost + (1 - alpha) * prev_distance;
+  }
+
+  private static _get_peer_quality(metrics: {
     plr: number;
     rtt: number;
     jitter: number;
@@ -296,28 +429,69 @@ export class TorrentUtils {
     else return "DEAD";
   }
 
-  serialize_hosted<T extends TorrentHostedObj>(
-    value: T,
-  ): TorrentSerializableHostedKeyOf<T> {
-    return JSON.stringify(value) as TorrentSerializableHostedKeyOf<T>;
+  static calculate_timeout(peer_map: Map<string, TorrentPeerEntry>): number {
+    const peers = [...peer_map.values()];
+    const windows = peers
+      .filter(
+        (p): p is typeof p & { stats: NonNullable<typeof p.stats> } =>
+          p.stats !== undefined,
+      )
+      .map((p) => {
+        const stats = p.stats;
+        const rtt = Math.max(stats.rtt ?? 500, 1);
+        const plr = Math.min(Math.max(stats.plr ?? 0, 0), 1);
+        const jitter = Math.max(stats.jitter ?? 0, 0);
+        const aob = Math.max(stats.aob ?? 0, 1);
+        const distance = Math.max(stats.distance ?? 0, 0);
+        const cost = Math.max(stats.cost ?? 0, 0);
+
+        const instability = 1 + plr * 10 + jitter / rtt;
+
+        const capacity = Math.sqrt(aob / 1_000_000);
+
+        const propagation = 1 + distance / 100;
+
+        const economic = 1 + cost;
+
+        return (
+          (rtt * instability * propagation * economic) / Math.max(capacity, 0.1)
+        );
+      });
+
+    if (!windows.length) return 5_000;
+    const window = windows.reduce((a, b) => a + b, 0) / windows.length;
+    return Math.min(Math.max(100, window), 10_000);
   }
 
-  deserialize_hosted<K extends TorrentHostedBrand>(
-    value: K,
-  ): TorrentDeserializableHostedObjOf<K> {
-    return JSON.parse(value) as TorrentDeserializableHostedObjOf<K>;
+  // something???
+  static async verify_with_key(
+    data: ArrayBuffer,
+    signature: ArrayBuffer,
+    public_key: CryptoKey | JsonWebKey,
+  ): Promise<boolean> {
+    const key =
+      public_key instanceof CryptoKey
+        ? public_key
+        : await crypto.subtle.importKey(
+            "jwk",
+            public_key,
+            { name: "ECDSA", namedCurve: "P-256" },
+            true,
+            ["verify"],
+          );
+
+    return crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signature,
+      data,
+    );
   }
 
-  serialize_binding<T extends TorrentSerializableOrDeserializableBindingObj>(
-    value: T,
-  ): TorrentSerializableBindingKeyOf<T> {
-    return JSON.stringify(value) as TorrentSerializableBindingKeyOf<T>;
-  }
-
-  deserialize_binding<K extends TorrentSerializableOrDeserializableBindingKey>(
-    value: K,
-  ): TorrentDeserializableBindingObjOf<K> {
-    return JSON.parse(value) as TorrentDeserializableBindingObjOf<K>;
+  static generate_salt(length = 32): ArrayBuffer {
+    const salt = new Uint8Array(length);
+    crypto.getRandomValues(salt);
+    return salt.buffer.slice(0);
   }
 
   static async generate_mac(
@@ -333,7 +507,7 @@ export class TorrentUtils {
     );
 
     const signature = await crypto.subtle.sign("HMAC", key, data);
-    return this.to_base64_url(signature);
+    return this.buffer_to_base64(signature);
   }
 
   static async verify_mac(
@@ -349,7 +523,7 @@ export class TorrentUtils {
       ["verify"],
     );
 
-    const signature = this.from_base64_url(mac);
+    const signature = this.base64_to_buffer(mac);
     return crypto.subtle.verify("HMAC", key, signature, data);
   }
 
@@ -402,29 +576,59 @@ export class TorrentUtils {
             )
           : raw_key;
 
-      return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
+      return await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        encrypted,
+      );
     } catch {
       return null; // caller must guard
     }
   }
 
-  static generate_salt(length = 32): ArrayBuffer {
-    const salt = new Uint8Array(length);
-    crypto.getRandomValues(salt);
-    return salt.buffer.slice(0);
-  }
+  static async create_aes_key(
+    local_eph_private_key: CryptoKey,
+    remote_eph_public_key: ArrayBuffer,
+    salt: BufferSource,
+  ): Promise<CryptoKey> {
+    const external_pub_eph_key = await crypto.subtle.importKey(
+      "raw",
+      remote_eph_public_key,
+      { name: "ECDH", namedCurve: "P-256" },
+      true,
+      [],
+    );
 
-  static async _generate_swarm_key(): Promise<ArrayBuffer> {
-    const key = await crypto.subtle.generateKey(
+    const shared_bits = await crypto.subtle.deriveBits(
       {
-        name: "AES-GCM",
-        length: 256,
+        name: "ECDH",
+        public: external_pub_eph_key,
       },
-      true, // extractable
+      local_eph_private_key,
+      256,
+    );
+
+    const session_key = await crypto.subtle.importKey(
+      "raw",
+      shared_bits,
+      { name: "HKDF" },
+      false,
+      ["deriveKey"],
+    );
+
+    const aes_key = await crypto.subtle.deriveKey(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt,
+        info: new TextEncoder().encode("torrent-session"),
+      },
+      session_key,
+      { name: "AES-GCM", length: 256 },
+      false,
       ["encrypt", "decrypt"],
     );
 
-    const raw = await crypto.subtle.exportKey("raw", key);
-    return raw;
+    return aes_key;
   }
 }

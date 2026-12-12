@@ -1,5 +1,6 @@
 /src
 /node_modules
+/test
 
 tsconfig.json
 tsup.config.ts

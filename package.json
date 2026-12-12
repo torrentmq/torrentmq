@@ -1,18 +1,41 @@
 {
   "name": "torrentmq",
-  "version": "0.0.1",
-  "description": "WebRTC-based peer-to-peer message broker",
+  "version": "0.0.2",
+  "description": "A lightweight distributed pub/sub message broker powered by WebRTC",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
-  "import": "./dist/index.mjs",
-  "require": "./dist/index.js",
-  "scripts": {
-    "build": "tsup",
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
   },
-  "keywords": [],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:int": "vitest run test/integration --exclude test/integration/webrtc-real.test.ts",
+    "test:webrtc": "vitest run test/integration/webrtc-real.test.ts",
+    "test:known": "vitest run test/known-issues",
+    "test:cov": "vitest run --coverage"
+  },
+  "keywords": [
+    "webrtc",
+    "peer-to-peer",
+    "p2p",
+    "messaging",
+    "message-broker",
+    "pubsub",
+    "distributed-systems",
+    "decentralized",
+    "realtime",
+    "typescript"
+  ],
   "author": "Adrian Tobi",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "bugs": {
     "url": "https://github.com/torrentmq/torrentmq/issues"
   },
@@ -22,7 +45,10 @@
     "url": "git+https://github.com/torrentmq/torrentmq.git"
   },
   "devDependencies": {
-    "tsup": "^8.5.1",
-    "typescript": "^5.9.3"
+    "@roamhq/wrtc": "^0.10.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsdown": "^0.23.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

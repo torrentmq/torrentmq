@@ -1,9 +1,10 @@
-- [ ] ACK message reponse if set.
-- [ ] Load balancing seeders and furrows.
-- [x] Improve message routing algorithm.
-    - who needs message routing when the messages r encrypted???? (im crine son)
-
-- [x] Peers need to check signature of all messages coming in
-  - [x] special care for publish messages as they have a hop count
-- [ ] Seeders and Furrows need a way to detect if they have gone down?
-- [ ] Message handling when a seeder or furrow is gone to avoid missing messages
+- [x] fix swarm key exchange logic to avoid continual key exchanges
+- [x] dynamic timeouts for election logic on seeders/furrows
+- [x] logic for swarm key refresh
+- [x] add an unsent queue whilst state is uninitialized on seeders/furrows
+- [x] resolve stale mate for same term on pulse
+- [x] double buffered keys
+- [ ] transfer routing_keys modifications between all instances of a furrow?
+- [x] write new docs
+- [x] handle message on ack
+- [x] set up proper testing

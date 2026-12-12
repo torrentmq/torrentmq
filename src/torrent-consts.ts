@@ -1,2 +1,2 @@
-export const TORRENT_PORT = 6767;
-export const TORRENT_LEASE_DURATION = 3000;
+export const TORRENT_PORT = 8765;
+export const TORRENT_DEFAULT_ACK_TTL = 60_000;

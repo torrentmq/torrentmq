@@ -1,5 +1,7 @@
+import type { KeyFormat } from "./torrent-types";
+
 export class TorrentEphemeral {
-  readonly public_key: CryptoKey;
+  private readonly public_key: CryptoKey;
   private readonly private_key: CryptoKey;
 
   constructor(public_key: CryptoKey, private_key: CryptoKey) {
@@ -17,56 +19,17 @@ export class TorrentEphemeral {
     return new TorrentEphemeral(key_pair.publicKey, key_pair.privateKey);
   }
 
-  async export_public(): Promise<ArrayBuffer> {
-    return crypto.subtle.exportKey("raw", this.public_key);
+  async export_public_key(
+    format: KeyFormat = "jwk",
+  ): Promise<ArrayBuffer | JsonWebKey | CryptoKey> {
+    if (format === "crypto") return this.public_key;
+    return crypto.subtle.exportKey(format, this.public_key);
   }
 
-  async export_private(): Promise<ArrayBuffer> {
-    return crypto.subtle.exportKey("raw", this.private_key);
-  }
-
-  async create_aes_key(
-    eph_key: ArrayBuffer,
-    salt: BufferSource,
-  ): Promise<CryptoKey> {
-    const external_pub_eph_key = await crypto.subtle.importKey(
-      "raw",
-      eph_key,
-      { name: "ECDH", namedCurve: "P-256" },
-      true,
-      [],
-    );
-
-    const shared_bits = await crypto.subtle.deriveBits(
-      {
-        name: "ECDH",
-        public: external_pub_eph_key,
-      },
-      this.private_key,
-      256,
-    );
-
-    const session_key = await crypto.subtle.importKey(
-      "raw",
-      shared_bits,
-      { name: "HKDF" },
-      false,
-      ["deriveKey"],
-    );
-
-    const aes_key = await crypto.subtle.deriveKey(
-      {
-        name: "HKDF",
-        hash: "SHA-256",
-        salt,
-        info: new TextEncoder().encode("torrent-session"),
-      },
-      session_key,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
-
-    return aes_key;
+  async export_private_key(
+    format: KeyFormat = "jwk",
+  ): Promise<ArrayBuffer | JsonWebKey | CryptoKey> {
+    if (format === "crypto") return this.private_key;
+    return crypto.subtle.exportKey(format, this.private_key);
   }
 }
