@@ -1,6 +1,6 @@
 {
   "name": "torrentmq",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "A lightweight distributed pub/sub message broker powered by WebRTC",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",

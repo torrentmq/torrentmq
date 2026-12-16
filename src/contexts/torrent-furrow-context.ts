@@ -99,10 +99,10 @@ export class TorrentFurrowContext {
         active_swarm_key,
       );
       const mac = await TorrentUtils.generate_mac(encrypted, active_swarm_key);
-      const encrypted_message = new TorrentMessage(
-        this,
-        TorrentUtils.buffer_to_base64(encrypted),
-      );
+      const encrypted_message = new TorrentMessage({
+        ctx: this,
+        body: TorrentUtils.buffer_to_base64(encrypted),
+      });
       const encrypted_message_body = TorrentUtils.to_array_buffer(
         encrypted_message.body,
       );
@@ -318,11 +318,11 @@ export class TorrentFurrowContext {
 
             if (!decrypted_msg) return;
             const message_body = TorrentUtils.from_array_buffer(decrypted_msg);
-            const message = new TorrentMessage(
-              this,
-              message_body as TorrentMessageBody,
-              msg.message.properties,
-            );
+            const message = new TorrentMessage({
+              ctx: this,
+              body: message_body as TorrentMessageBody,
+              properties: msg.message.properties,
+            });
 
             // handle different seeder types
             const routing_key = msg.message.properties?.routing_key;

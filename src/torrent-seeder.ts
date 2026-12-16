@@ -73,9 +73,7 @@ export class TorrentSeeder {
       else if (arg !== undefined) body = arg;
     }
 
-    const message = new TorrentMessage(this.ctx, body, {
-      ...params,
-    });
+    const message = new TorrentMessage({ ctx: this.ctx, body, params });
 
     await this.ctx.publish(message);
   }

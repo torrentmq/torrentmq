@@ -8,7 +8,11 @@ const ctx = {} as any;
 
 describe("TorrentMessage construction", () => {
   it("fills in default headers and properties", () => {
-    const m = new TorrentMessage(ctx, "hello", { routing_key: "rk", ttl: 30 });
+    const m = new TorrentMessage({
+      ctx,
+      body: "hello",
+      params: { routing_key: "rk", ttl: 30 }
+    });
     expect(m.body).toBe("hello");
     expect(m.properties).toMatchObject({
       routing_key: "rk",
@@ -28,7 +32,7 @@ describe("TorrentMessage construction", () => {
   it("generates a 8-32 char message_id that is unique per message", () => {
     const ids = new Set<string>();
     for (let i = 0; i < 500; i++) {
-      const id = new TorrentMessage(ctx, null).properties.message_id!;
+      const id = new TorrentMessage({ctx, body: null}).properties.message_id!;
       expect(id.length).toBeGreaterThanOrEqual(8);
       expect(id.length).toBeLessThanOrEqual(32);
       ids.add(id);
@@ -44,18 +48,18 @@ describe("TorrentMessage construction", () => {
     ["Uint8Array", new Uint8Array(3), "object", 3],
     ["null", null, "object", 0], // typeof null === "object"
   ])("content_type/body_size for %s", (_n, body, type, size) => {
-    const m = new TorrentMessage(ctx, body as any);
+    const m = new TorrentMessage({ ctx, body: body as any});
     expect(m.properties.content_type).toBe(type);
     expect(m.properties.body_size).toBe(size);
   });
 
   it("keeps the on_ack callback", () => {
     const on_ack = vi.fn();
-    expect(new TorrentMessage(ctx, "x", { on_ack }).on_ack).toBe(on_ack);
+    expect(new TorrentMessage({ ctx, body: "x", params: { on_ack } }).on_ack).toBe(on_ack);
   });
 
   it("works without params", () => {
-    const m = new TorrentMessage(ctx, 1);
+    const m = new TorrentMessage({ ctx, body: 1 });
     expect(m.properties.headers?.source).toBeUndefined();
     expect(m.properties.routing_key).toBeUndefined();
   });
@@ -72,7 +76,7 @@ describe("TorrentMessage.ack()", () => {
         ctx: { publish },
       },
     );
-    const m = new TorrentMessage(seeder_ctx, "x");
+    const m = new TorrentMessage({ ctx: seeder_ctx, body: "x" });
     m.ack();
     expect(publish).toHaveBeenCalledWith({
       type: "ACK",
@@ -96,7 +100,7 @@ describe("TorrentMessage.ack()", () => {
         ctx: seeder_ctx,
       },
     );
-    const m = new TorrentMessage(furrow_ctx, "x");
+    const m = new TorrentMessage({ ctx: furrow_ctx, body: "x" });
     m.ack();
     expect(publish).toHaveBeenCalledWith({
       type: "ACK",

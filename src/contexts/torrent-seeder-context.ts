@@ -81,10 +81,10 @@ export class TorrentSeederContext {
         active_swarm_key,
       );
       const mac = await TorrentUtils.generate_mac(encrypted, active_swarm_key);
-      const encrypted_message = new TorrentMessage(
-        this,
-        TorrentUtils.buffer_to_base64(encrypted),
-      );
+      const encrypted_message = new TorrentMessage({
+        ctx: this,
+        body: TorrentUtils.buffer_to_base64(encrypted),
+      });
       const encrypted_message_body = TorrentUtils.to_array_buffer(
         encrypted_message.body,
       );

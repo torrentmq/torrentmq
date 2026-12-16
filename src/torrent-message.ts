@@ -15,22 +15,17 @@ export class TorrentMessage {
   on_ack?: TorrentAckCallback;
   body: TorrentMessageBody = null;
 
-  constructor(
+  constructor({
+    ctx, body, params, properties
+  }: {
     ctx: TorrentSeederContext | TorrentFurrowContext,
     body: TorrentMessageBody,
-    arg3?: TorrentMessageParams | TorrentMessageProperties,
-    arg4?: TorrentMessageParams | TorrentMessageProperties,
+    params?: TorrentMessageParams,
+    properties?: TorrentMessageProperties,
+  }
   ) {
     this.ctx = ctx;
     this.body = body;
-
-    let params: TorrentMessageParams | null = null;
-    let properties: TorrentMessageProperties | null = null;
-
-    for (const arg of [arg3, arg4]) {
-      if (TorrentUtils.is_message_params(arg)) params = arg;
-      else if (arg !== undefined) properties = arg;
-    }
 
     this.on_ack = properties ? undefined : params?.on_ack;
     this.properties = properties ?? {
