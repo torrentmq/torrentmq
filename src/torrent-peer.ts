@@ -14,7 +14,7 @@ import { TorrentPeerContext } from "./contexts/torrent-peer-context";
 
 export class TorrentPeer {
   private signaller: TorrentSignaller;
-  protected connected: boolean = false;
+  protected _connected: boolean = false;
   private readonly options: TorrentPeerOptions;
 
   protected ctx: TorrentPeerContext;
@@ -45,7 +45,7 @@ export class TorrentPeer {
     this.signaller.connect(server_url);
     this.signaller.on({
       open: () => {
-        this.connected = true;
+        this._connected = true;
         this.signaller.send({
           message_id: TorrentUtils.random_string(),
           type: "HELO",
@@ -103,11 +103,15 @@ export class TorrentPeer {
     return this.ctx.identifier;
   }
 
+  get connected(): boolean {
+    return this ._connected
+  }
+
   seeder(
     arg1?: string | TorrentSeederParams,
     arg2?: string | TorrentSeederParams,
   ) {
-    if (!this.connected)
+    if (!this._connected)
       throw new TorrentError("You must connect to an RTC client");
     let name: string | undefined;
     let options: TorrentSeederParams | undefined;
