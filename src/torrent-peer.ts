@@ -104,7 +104,7 @@ export class TorrentPeer {
   }
 
   get connected(): boolean {
-    return this ._connected
+    return this._connected
   }
 
   seeder(
